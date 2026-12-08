@@ -28,9 +28,15 @@ class StorageService extends ChangeNotifier {
 
   String get userRole => _userRole;
   bool get isAdmin => _userRole == 'admin';
+  bool get isDoctor => _userRole == 'doctor';
+  bool get hasDoctorAccess => _userRole == 'admin' || _userRole == 'doctor';
 
   Future<void> setUserRole(String role) async {
-    _userRole = (role == 'admin') ? 'admin' : 'staff';
+    if (role == 'admin' || role == 'doctor' || role == 'staff') {
+      _userRole = role;
+    } else {
+      _userRole = 'staff';
+    }
     notifyListeners();
   }
 

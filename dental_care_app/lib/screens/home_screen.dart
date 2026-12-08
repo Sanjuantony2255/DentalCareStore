@@ -122,15 +122,32 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 16),
             ListTile(
-              tileColor: widget.storage.isAdmin ? AppTheme.primarySubtle : Colors.transparent,
+              tileColor: widget.storage.isDoctor ? AppTheme.primarySubtle : Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: widget.storage.isAdmin ? AppTheme.primaryTeal : const Color(0xFFE2E8F0)),
+                side: BorderSide(color: widget.storage.isDoctor ? AppTheme.primaryTeal : const Color(0xFFE2E8F0)),
+              ),
+              leading: const CircleAvatar(backgroundColor: Color(0xFFCCFBF1), child: Text('🩺')),
+              title: const Text('All Doctors (No Password)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Full doctor & clinical access like Dr. Jeswin (except Accounts)', style: TextStyle(fontSize: 11)),
+              trailing: widget.storage.isDoctor ? const Icon(Icons.check_circle, color: AppTheme.primaryTeal) : null,
+              onTap: () {
+                widget.storage.setUserRole('doctor');
+                Navigator.pop(ctx);
+                setState(() {});
+              },
+            ),
+            const SizedBox(height: 10),
+            ListTile(
+              tileColor: widget.storage.isAdmin ? const Color(0xFFEFF6FF) : Colors.transparent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+                side: BorderSide(color: widget.storage.isAdmin ? const Color(0xFF1D4ED8) : const Color(0xFFE2E8F0)),
               ),
               leading: const CircleAvatar(backgroundColor: Color(0xFFEFF6FF), child: Text('👑')),
-              title: const Text('Admin (Dr. Jeswin)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Full rights: Patients, Appointments, Invoices, Accounts & Revenue', style: TextStyle(fontSize: 11)),
-              trailing: widget.storage.isAdmin ? const Icon(Icons.check_circle, color: AppTheme.primaryTeal) : null,
+              title: const Text('Dr. Jeswin (Admin Password)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              subtitle: const Text('Full rights including Accounts & Revenue (Password Protected)', style: TextStyle(fontSize: 11)),
+              trailing: widget.storage.isAdmin ? const Icon(Icons.check_circle, color: Color(0xFF1D4ED8)) : null,
               onTap: () async {
                 Navigator.pop(ctx);
                 if (!widget.storage.isAdmin) {
@@ -140,15 +157,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 10),
             ListTile(
-              tileColor: !widget.storage.isAdmin ? const Color(0xFFFEF3C7) : Colors.transparent,
+              tileColor: !widget.storage.hasDoctorAccess ? const Color(0xFFFEF3C7) : Colors.transparent,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: !widget.storage.isAdmin ? const Color(0xFFF59E0B) : const Color(0xFFE2E8F0)),
+                side: BorderSide(color: !widget.storage.hasDoctorAccess ? const Color(0xFFF59E0B) : const Color(0xFFE2E8F0)),
               ),
               leading: const CircleAvatar(backgroundColor: Color(0xFFFEF3C7), child: Text('👤')),
               title: const Text('Staff', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-              subtitle: const Text('Clinic rights: Patients, Appointments & Invoices (Accounts restricted)', style: TextStyle(fontSize: 11)),
-              trailing: !widget.storage.isAdmin ? const Icon(Icons.check_circle, color: Color(0xFFB45309)) : null,
+              subtitle: const Text('Registration, Revisit & Appointments (Doctor & Accounts restricted)', style: TextStyle(fontSize: 11)),
+              trailing: !widget.storage.hasDoctorAccess ? const Icon(Icons.check_circle, color: Color(0xFFB45309)) : null,
               onTap: () {
                 widget.storage.setUserRole('staff');
                 Navigator.pop(ctx);
@@ -167,7 +184,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildStaffRestrictedView({
     required String title,
     required String description,
-    String actionLabel = 'Switch to Doctor / Admin Mode',
+    String actionLabel = 'Unlock Dr. Jeswin (Password)',
+    bool allowDoctorsWithoutPassword = false,
   }) {
     return Center(
       child: Padding(
@@ -182,11 +200,15 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFFEF2F2),
+                  decoration: BoxDecoration(
+                    color: allowDoctorsWithoutPassword ? AppTheme.primarySubtle : const Color(0xFFFEF2F2),
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(Icons.lock_rounded, size: 44, color: Color(0xFFDC2626)),
+                  child: Icon(
+                    allowDoctorsWithoutPassword ? Icons.medical_services_rounded : Icons.lock_rounded,
+                    size: 44,
+                    color: allowDoctorsWithoutPassword ? AppTheme.primaryDark : const Color(0xFFDC2626),
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Text(
@@ -200,11 +222,28 @@ class _HomeScreenState extends State<HomeScreen> {
                   style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
                 ),
                 const SizedBox(height: 20),
+                if (allowDoctorsWithoutPassword) ...[
+                  ElevatedButton.icon(
+                    icon: const Icon(Icons.medical_services_outlined, size: 18),
+                    label: const Text('All Doctors (No Password)'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () {
+                      widget.storage.setUserRole('doctor');
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 ElevatedButton.icon(
                   icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
                   label: Text(actionLabel),
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primaryTeal,
+                    backgroundColor: allowDoctorsWithoutPassword ? const Color(0xFF1E3A8A) : AppTheme.primaryTeal,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -230,6 +269,8 @@ class _HomeScreenState extends State<HomeScreen> {
       animation: widget.storage,
       builder: (context, _) {
         final isAdmin = widget.storage.isAdmin;
+        final isDoctor = widget.storage.isDoctor;
+        final canAccessDoctor = widget.storage.hasDoctorAccess;
 
         final screens = [
           RegistrationScreen(
@@ -241,12 +282,13 @@ class _HomeScreenState extends State<HomeScreen> {
             onNavigateToAppointments: () => setState(() => _currentIndex = 2),
             onNavigateToDoctor: () => setState(() => _currentIndex = 1),
           ),
-          isAdmin
+          canAccessDoctor
               ? DoctorScreen(storage: widget.storage)
               : _buildStaffRestrictedView(
-                  title: 'Doctor Access Restricted',
+                  title: 'Doctor Mode Selection',
                   description:
-                      'Switch to Doctor / Admin mode to view the clinical queue, enter treatment details, generate invoices, and mark visits as completed.',
+                      'Enter as All Doctors (no password required) to treat patients and generate invoices, or unlock Dr. Jeswin with admin password.',
+                  allowDoctorsWithoutPassword: true,
                 ),
           AppointmentsScreen(storage: widget.storage),
           PatientsScreen(
@@ -262,9 +304,9 @@ class _HomeScreenState extends State<HomeScreen> {
           isAdmin
               ? AccountsScreen(storage: widget.storage)
               : _buildStaffRestrictedView(
-                  title: 'Admin Access Restricted',
+                  title: 'Dr. Jeswin Admin Restricted',
                   description:
-                      'Only clinic administrators (Dr. Jeswin) have the right to view Accounts & Revenue analytics. Staff accounts are restricted from accessing financial data.',
+                      'Only Dr. Jeswin (Admin Password Protected) can view Accounts & Revenue details. All Doctors and Staff are restricted from viewing financial data.',
                 ),
         ];
 
@@ -312,21 +354,29 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
-                    color: isAdmin ? const Color(0xFFEFF6FF) : const Color(0xFFFEF3C7),
+                    color: isAdmin
+                        ? const Color(0xFFEFF6FF)
+                        : (isDoctor ? AppTheme.primarySubtle : const Color(0xFFFEF3C7)),
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: isAdmin ? const Color(0xFFBFDBFE) : const Color(0xFFFDE68A)),
+                    border: Border.all(
+                      color: isAdmin
+                          ? const Color(0xFFBFDBFE)
+                          : (isDoctor ? AppTheme.primaryLight : const Color(0xFFFDE68A)),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(isAdmin ? '👑' : '👤', style: const TextStyle(fontSize: 12)),
+                      Text(isAdmin ? '👑' : (isDoctor ? '🩺' : '👤'), style: const TextStyle(fontSize: 12)),
                       const SizedBox(width: 4),
                       Text(
-                        isAdmin ? 'Doctor / Admin' : 'Staff',
+                        isAdmin ? 'Dr. Jeswin' : (isDoctor ? 'All Doctors' : 'Staff'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
-                          color: isAdmin ? const Color(0xFF1D4ED8) : const Color(0xFFB45309),
+                          color: isAdmin
+                              ? const Color(0xFF1D4ED8)
+                              : (isDoctor ? AppTheme.primaryDark : const Color(0xFFB45309)),
                         ),
                       ),
                     ],
@@ -424,6 +474,58 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             Expanded(
                               child: InkWell(
+                                onTap: () {
+                                  widget.storage.setUserRole('staff');
+                                  Navigator.pop(context);
+                                  setState(() {});
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: !canAccessDoctor ? Colors.white : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '👤 Staff',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: !canAccessDoctor ? const Color(0xFF0F766E) : Colors.white70,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: InkWell(
+                                onTap: () {
+                                  widget.storage.setUserRole('doctor');
+                                  Navigator.pop(context);
+                                  setState(() {});
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isDoctor ? Colors.white : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    '🩺 Doctors',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDoctor ? const Color(0xFF0F766E) : Colors.white70,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: InkWell(
                                 onTap: () async {
                                   Navigator.pop(context);
                                   if (!isAdmin) {
@@ -438,37 +540,11 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
-                                    '👑 Doctor / Admin',
+                                    '👑 Jeswin',
                                     style: TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11,
                                       fontWeight: FontWeight.w800,
                                       color: isAdmin ? const Color(0xFF0F766E) : Colors.white70,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: InkWell(
-                                onTap: () {
-                                  widget.storage.setUserRole('staff');
-                                  Navigator.pop(context);
-                                  setState(() {});
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: !isAdmin ? Colors.white : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    '👤 Staff',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w800,
-                                      color: !isAdmin ? const Color(0xFF0F766E) : Colors.white70,
                                     ),
                                   ),
                                 ),
@@ -487,8 +563,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       _drawerItem(0, Icons.assignment_outlined, 'Registration & Revisit (Staff)'),
                       _drawerItem(
                         1,
-                        isAdmin ? Icons.medical_services_outlined : Icons.lock_outline,
-                        isAdmin ? 'Doctor Treatments & Billing' : 'Doctor Treatments 🔒',
+                        canAccessDoctor ? Icons.medical_services_outlined : Icons.lock_outline,
+                        canAccessDoctor ? 'Doctor Queue & Treatments' : 'Doctor Queue (Doctors/Admin)',
                       ),
                       _drawerItem(2, Icons.calendar_month_outlined, 'Appointments & Calendar'),
                       _drawerItem(3, Icons.people_alt_outlined, 'Patients Directory'),
@@ -648,9 +724,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 label: 'Register',
               ),
               NavigationDestination(
-                icon: Icon(isAdmin ? Icons.medical_services_outlined : Icons.lock_outline),
-                selectedIcon: Icon(isAdmin ? Icons.medical_services : Icons.lock, color: AppTheme.primaryDark),
-                label: isAdmin ? 'Doctor' : 'Doctor 🔒',
+                icon: Icon(canAccessDoctor ? Icons.medical_services_outlined : Icons.lock_outline),
+                selectedIcon: Icon(canAccessDoctor ? Icons.medical_services : Icons.lock, color: AppTheme.primaryDark),
+                label: 'Doctor',
               ),
               const NavigationDestination(
                 icon: Icon(Icons.calendar_month_outlined),

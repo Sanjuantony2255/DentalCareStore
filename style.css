@@ -4086,23 +4086,34 @@ body {
 .mobile-brand-title {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    font-size: 1rem;
+    gap: 0.45rem;
+    font-size: 0.96rem;
     font-weight: 700;
     color: var(--secondary-color);
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+}
+
+.mobile-brand-title span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .mobile-action-link {
     background: rgba(13, 148, 136, 0.1);
     color: var(--primary-dark);
-    padding: 0.4rem 0.75rem;
+    padding: 0.36rem 0.65rem;
     border-radius: 6px;
     text-decoration: none;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-weight: 600;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.25rem;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .sidebar-overlay {
@@ -5314,26 +5325,28 @@ body {
 }
 .sidebar-role-toggle {
     display: flex;
-    gap: 0.35rem;
+    flex-wrap: wrap;
+    gap: 0.3rem;
     background: rgba(0, 0, 0, 0.2);
-    padding: 3px;
+    padding: 4px;
     border-radius: 8px;
 }
 .role-btn {
-    flex: 1;
+    flex: 1 1 auto;
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.75);
-    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 0.72rem;
     font-weight: 700;
-    padding: 0.35rem 0.5rem;
+    padding: 0.38rem 0.42rem;
     border-radius: 6px;
     cursor: pointer;
     transition: all 0.2s ease;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.25rem;
+    gap: 0.22rem;
+    white-space: nowrap;
 }
 .role-btn:hover {
     color: white;
@@ -5361,19 +5374,21 @@ body {
     font-weight: 700;
 }
 .mobile-role-pill {
-    margin-left: auto;
-    margin-right: 0.5rem;
+    margin-left: 0.4rem;
+    margin-right: 0.4rem;
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.25rem 0.65rem;
+    gap: 0.25rem;
+    padding: 0.25rem 0.55rem;
     background: #f1f5f9;
     border: 1px solid #cbd5e1;
     border-radius: 20px;
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 700;
     color: #0f766e;
     cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .admin-restricted-view {
     text-align: center;
@@ -6040,6 +6055,8 @@ html, body {
 
     .invoice-paper {
         padding: 0.9rem;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
     }
 
     .ref-inv-wrapper {
@@ -6256,5 +6273,302 @@ html, body {
     .patient-card-sub-actions .mini-btn {
         flex: 1;
         justify-content: center;
+    }
+}
+
+/* ==========================================================================
+   DOCTOR QUEUE DATEWISE, ACCESS BANNER & ENHANCED MOBILE VIEW SUPPORT
+   ========================================================================== */
+
+.doc-access-banner {
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(13, 148, 136, 0.22);
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+
+.doc-access-info {
+    font-size: 0.84rem;
+    color: #334155;
+    line-height: 1.4;
+}
+
+.doc-access-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.doc-mode-chip {
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 0.42rem 0.78rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.doc-mode-chip:hover {
+    border-color: var(--primary-color);
+    color: var(--primary-dark);
+}
+
+.doc-mode-chip.active {
+    background: #0d9488;
+    border-color: #0d9488;
+    color: #ffffff;
+    box-shadow: 0 2px 8px rgba(13, 148, 136, 0.25);
+}
+
+.doc-datewise-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin-top: 0.85rem;
+    padding: 0.7rem 0.85rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+}
+
+.doc-date-pills {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.doc-date-pill {
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    padding: 0.38rem 0.75rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.doc-date-pill.active {
+    background: #0f766e;
+    border-color: #0f766e;
+    color: #ffffff;
+}
+
+.doc-date-picker-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 2px 6px;
+}
+
+.doc-date-picker-wrap input[type="date"] {
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #0f172a;
+    padding: 0.25rem;
+    outline: none;
+}
+
+.doc-clear-date-btn {
+    border: none;
+    background: #fee2e2;
+    color: #b91c1c;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-weight: 800;
+    align-items: center;
+    justify-content: center;
+}
+
+.doc-doctor-filter-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 210px;
+}
+
+.doc-doctor-filter-wrap label {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #475569;
+    white-space: nowrap;
+}
+
+.doc-doctor-filter-wrap select {
+    flex: 1;
+    min-width: 150px;
+    padding: 0.42rem 0.65rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: #0f172a;
+    background: #ffffff;
+}
+
+.doc-date-group {
+    margin-bottom: 1.5rem;
+}
+
+.doc-date-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.55rem 0.9rem;
+    margin-bottom: 0.85rem;
+    background: #f0fdfa;
+    border: 1px solid #99f6e4;
+    border-radius: 10px;
+    font-size: 0.92rem;
+    font-weight: 800;
+    color: #0f766e;
+}
+
+.doc-date-group-count {
+    font-size: 0.78rem;
+    background: #0d9488;
+    color: #ffffff;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+}
+
+@media (max-width: 768px) {
+    .mobile-top-bar {
+        padding: 0 0.65rem;
+        gap: 0.35rem;
+    }
+
+    .patients-stats-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        justify-content: center;
+    }
+
+    .patients-stats-bar .stat-pill {
+        flex: 1 1 auto;
+        min-width: 105px;
+        justify-content: center;
+        font-size: 0.82rem;
+        padding: 0.4rem 0.65rem;
+    }
+
+    .patient-filter-actions-bar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.6rem;
+    }
+
+    .patient-filter-pills {
+        flex-wrap: wrap;
+        gap: 0.4rem;
+    }
+
+    .doc-access-banner {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 0.75rem;
+    }
+
+    .doc-access-actions {
+        width: 100%;
+    }
+
+    .doc-mode-chip {
+        flex: 1 1 auto;
+        text-align: center;
+    }
+
+    .doc-datewise-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .doc-doctor-filter-wrap {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .doc-doctor-filter-wrap select {
+        width: 100%;
+        font-size: 16px;
+    }
+
+    .doc-date-picker-wrap {
+        flex: 1 1 100%;
+        justify-content: space-between;
+    }
+
+    .doc-date-picker-wrap input[type="date"] {
+        font-size: 16px;
+        width: 100%;
+    }
+
+    .invoice-modal {
+        width: 96vw;
+        max-height: 92dvh;
+    }
+
+    .invoice-modal > div[style*="overflow-y: auto"] {
+        padding: 1rem !important;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .doc-patient-summary-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+}
+
+@media (max-width: 480px) {
+    .mobile-brand-title span {
+        max-width: 96px;
+        font-size: 0.82rem;
+    }
+
+    .mobile-action-link {
+        font-size: 0.74rem;
+        padding: 0.3rem 0.5rem;
+    }
+
+    .mobile-role-pill {
+        font-size: 0.7rem;
+        padding: 0.22rem 0.48rem;
+    }
+
+    .doc-patient-summary-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .doc-mode-chip {
+        flex: 1 1 100%;
     }
 }

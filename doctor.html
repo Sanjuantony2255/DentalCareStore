@@ -197,6 +197,17 @@
                             <strong class="stat-value" id="completedCountBadge">0</strong>
                         </div>
                     </div>
+
+                    <!-- Quick Role Bar: All Doctors (No Password) vs Dr. Jeswin -->
+                    <div class="doc-access-banner no-print">
+                        <div class="doc-access-info">
+                            <span id="docActiveRoleText">🩺 Viewing as: <strong>All Doctors</strong> (All clinical features enabled; Accounts protected by Dr. Jeswin password)</span>
+                        </div>
+                        <div class="doc-access-actions">
+                            <button type="button" class="doc-mode-chip active" id="docQuickAllDoctorsBtn">🩺 All Doctors (No Password)</button>
+                            <button type="button" class="doc-mode-chip" id="docQuickJeswinBtn">👑 Dr. Jeswin (Accounts 🔒)</button>
+                        </div>
+                    </div>
                 </header>
 
                 <main class="form-wrapper glass-panel">
@@ -206,7 +217,7 @@
                             <div class="search-console-badge">🩺</div>
                             <div>
                                 <h2>Patient Consultation List</h2>
-                                <p class="search-console-hint">Click <strong>View</strong> on any patient to enter treatment details, generate the invoice, and mark as completed.</p>
+                                <p class="search-console-hint">Click <strong>View</strong> on any patient to enter treatment details &amp; generate invoice, or <strong>Mark Completed</strong> to remove them from this queue.</p>
                             </div>
                         </div>
 
@@ -223,20 +234,37 @@
                             </button>
                         </div>
 
+                        <!-- Datewise & Doctor Filters -->
+                        <div class="doc-datewise-toolbar">
+                            <div class="doc-date-pills">
+                                <span class="filter-group-label">📅 Datewise:</span>
+                                <button type="button" class="doc-date-pill active" data-date-mode="all">All Dates</button>
+                                <button type="button" class="doc-date-pill" data-date-mode="today">Today</button>
+                                <button type="button" class="doc-date-pill" data-date-mode="yesterday">Yesterday</button>
+                                <div class="doc-date-picker-wrap">
+                                    <input type="date" id="docDatePickerInput" aria-label="Filter by specific date">
+                                    <button type="button" id="docClearDateBtn" class="doc-clear-date-btn" title="Clear date filter" style="display: none;">&times;</button>
+                                </div>
+                            </div>
+                            <div class="doc-doctor-filter-wrap">
+                                <label for="docFilterDoctorSelect">🩺 Doctor:</label>
+                                <select id="docFilterDoctorSelect">
+                                    <option value="all">All Doctors</option>
+                                </select>
+                            </div>
+                        </div>
+
                         <div class="patient-filter-actions-bar">
                             <div class="patient-filter-pills">
                                 <span class="filter-group-label">Queue:</span>
                                 <button type="button" class="patient-dir-pill active" data-status="all">
-                                    <span class="pill-status-dot"></span> All (<span id="pillAllCount">0</span>)
+                                    <span class="pill-status-dot"></span> Active Queue (<span id="pillAllCount">0</span>)
                                 </button>
                                 <button type="button" class="patient-dir-pill" data-status="pending">
                                     <span>⏳</span> Pending (<span id="pillPendingCount">0</span>)
                                 </button>
                                 <button type="button" class="patient-dir-pill" data-status="invoiced">
                                     <span>🧾</span> Invoiced (<span id="pillInvoicedCount">0</span>)
-                                </button>
-                                <button type="button" class="patient-dir-pill" data-status="completed">
-                                    <span>✅</span> Completed (<span id="pillCompletedCount">0</span>)
                                 </button>
                             </div>
                             <div class="patient-directory-count-badge" id="docResultsCounter">

@@ -700,7 +700,9 @@ void main() {
       expect(find.text('Arun Mathew'), findsOneWidget);
       expect(find.text('Pending: 1'), findsOneWidget);
 
-      // Open View modal for pending patient
+      // Scroll down to View button and open modal
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('View').first);
       await tester.pumpAndSettle();
 
@@ -736,6 +738,135 @@ void main() {
 
       expect(storage.patients.first.visits.first.status, 'Completed');
       expect(storage.invoices.isNotEmpty, true);
+
+      // Close InvoiceReceiptDialog and verify completed patient is removed from DoctorScreen queue only
+      final closeBtn = find.descendant(
+        of: find.byType(InvoiceReceiptDialog),
+        matching: find.text('Close'),
+      );
+      await tester.ensureVisible(closeBtn);
+      await tester.tap(closeBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Arun Mathew'), findsNothing);
+      expect(find.text('Completed: 1'), findsOneWidget);
+      expect(storage.patients.length, 1);
+    });
+
+    test('StorageService supports Staff, All Doctors (without password), and Dr. Jeswin (Admin) roles', () async {
+      final storage = StorageService();
+      await storage.setUserRole('staff');
+      expect(storage.userRole, 'staff');
+      expect(storage.isDoctor, false);
+      expect(storage.isAdmin, false);
+      expect(storage.hasDoctorAccess, false);
+
+      await storage.setUserRole('doctor');
+      expect(storage.userRole, 'doctor');
+      expect(storage.isDoctor, true);
+      expect(storage.isAdmin, false);
+      expect(storage.hasDoctorAccess, true);
+
+      await storage.setUserRole('admin');
+      expect(storage.userRole, 'admin');
+      expect(storage.isAdmin, true);
+      expect(storage.hasDoctorAccess, true);
+
+      await storage.setUserRole('staff');
+    });
+
+    testWidgets('DoctorScreen supports datewise filtering and removes visit on Completed button tap', (WidgetTester tester) async {
+      final storage = StorageService();
+      final now = DateTime.now();
+      final todayYmd = '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final prev = now.subtract(const Duration(days: 2));
+      final olderYmd = '${prev.year}-${prev.month.toString().padLeft(2, '0')}-${prev.day.toString().padLeft(2, '0')}';
+
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.setUserRole('doctor');
+        await storage.savePatient(Patient(
+          id: 'PAT-TODAY',
+          opNumber: 'OP-901',
+          name: 'Divya Nair',
+          phone: '9847111111',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: todayYmd,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-TODAY-1',
+              date: todayYmd,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'Intake',
+              chiefComplaint: 'Sensitivity',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+        await storage.savePatient(Patient(
+          id: 'PAT-OLD',
+          opNumber: 'OP-902',
+          name: 'Ramesh Babu',
+          phone: '9847222222',
+          gender: 'Male',
+          doctor: 'Dr. Antony Davis BDS (Doctor)',
+          registrationDate: olderYmd,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-OLD-1',
+              date: olderYmd,
+              doctor: 'Dr. Antony Davis BDS (Doctor)',
+              notes: 'Intake',
+              chiefComplaint: 'Crown follow-up',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+
+      // Scroll down to find Ramesh Babu (older date) and verify Today group header
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+      expect(find.text('Ramesh Babu'), findsOneWidget);
+
+      // Scroll back up to datewise controls
+      await tester.drag(find.byType(ListView).first, const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Today —'), findsOneWidget);
+
+      // Filter datewise to Today only
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+      await tester.pumpAndSettle();
+      expect(find.text('Divya Nair'), findsOneWidget);
+      expect(find.text('Ramesh Babu'), findsNothing);
+
+      // Tap Completed on Divya Nair -> removed from DoctorScreen queue only, kept in storage.patients
+      await tester.drag(find.byType(ListView).first, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Completed').first);
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('Divya Nair'), findsNothing);
+      expect(storage.patients.length, 2);
+      final divya = storage.patients.firstWhere((p) => p.id == 'PAT-TODAY');
+      expect(divya.visits.first.status, 'Completed');
     });
 
     testWidgets('PatientsScreen hides billed amount on patient card and shows correct invoice per patient', (WidgetTester tester) async {

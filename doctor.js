@@ -19,7 +19,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const pillAllCount = document.getElementById('pillAllCount');
     const pillPendingCount = document.getElementById('pillPendingCount');
     const pillInvoicedCount = document.getElementById('pillInvoicedCount');
-    const pillCompletedCount = document.getElementById('pillCompletedCount');
+    const docDatePickerInput = document.getElementById('docDatePickerInput');
+    const docClearDateBtn = document.getElementById('docClearDateBtn');
+    const docFilterDoctorSelect = document.getElementById('docFilterDoctorSelect');
+    const docActiveRoleText = document.getElementById('docActiveRoleText');
+    const docQuickAllDoctorsBtn = document.getElementById('docQuickAllDoctorsBtn');
+    const docQuickJeswinBtn = document.getElementById('docQuickJeswinBtn');
 
     // View & Treatment Modal
     const docViewModalOverlay = document.getElementById('docViewModalOverlay');
@@ -75,8 +80,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const invModalMarkCompletedBtn = document.getElementById('invModalMarkCompletedBtn');
 
     let allPatientsList = [];
+    let allVisitsCount = { total: 0, completed: 0 };
     let queueItems = [];
     let activeStatusFilter = 'all';
+    let activeDateMode = 'all'; // 'all', 'today', 'yesterday', 'custom'
+    let activeCustomDate = '';
+    let activeDoctorFilter = 'all';
     let activeEntry = null;
     let currentOpenedInvoice = null;
 
@@ -121,6 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function buildQueueItems(patients) {
         const items = [];
+        let completedTotal = 0;
         (patients || []).forEach(p => {
             const visits = Array.isArray(p.visits) && p.visits.length > 0
                 ? p.visits
@@ -139,37 +149,89 @@ document.addEventListener('DOMContentLoaded', () => {
 
             visits.forEach((v, vIdx) => {
                 const st = normalizeVisitStatus(v);
+                if (st === 'Completed') {
+                    completedTotal++;
+                    return; // Completed visits are removed from Doctor Queue page only
+                }
+                const rawSort = v.timestamp || v.date || p.latestVisit || '';
+                const ymd = C.normalizeYmd(v.date || v.timestamp || p.latestVisit) || '';
                 items.push({
                     patient: p,
                     visit: v,
                     visitIndex: vIdx,
                     status: st,
-                    sortDate: v.timestamp || v.date || p.latestVisit || ''
+                    visitDateYmd: ymd,
+                    sortDate: ymd || rawSort
                 });
             });
         });
 
-        const rank = { 'Pending': 0, 'Invoice Generated': 1, 'Completed': 2 };
+        allVisitsCount = { total: items.length + completedTotal, completed: completedTotal };
+
+        const rank = { 'Pending': 0, 'Invoice Generated': 1 };
         items.sort((a, b) => {
-            const rA = rank[a.status] ?? 2;
-            const rB = rank[b.status] ?? 2;
-            if (rA !== rB) return rA - rB;
-            return String(b.sortDate).localeCompare(String(a.sortDate));
+            const dateCmp = String(b.visitDateYmd || b.sortDate).localeCompare(String(a.visitDateYmd || a.sortDate));
+            if (dateCmp !== 0) return dateCmp;
+            const rA = rank[a.status] ?? 1;
+            const rB = rank[b.status] ?? 1;
+            return rA - rB;
         });
         return items;
+    }
+
+    function populateDoctorFilterDropdown(items) {
+        if (!docFilterDoctorSelect) return;
+        const previousVal = activeDoctorFilter || 'all';
+        const seen = new Set();
+        const docs = [];
+        const addDoc = (d) => {
+            const cleaned = C.cleanDoctor(d);
+            if (!cleaned) return;
+            const key = cleaned.toLowerCase();
+            if (!seen.has(key)) {
+                seen.add(key);
+                docs.push(cleaned);
+            }
+        };
+        if (docDoctorSelect) {
+            Array.from(docDoctorSelect.options).forEach(opt => {
+                if (opt.value && opt.value !== 'Other') addDoc(opt.value);
+            });
+        }
+        items.forEach(it => addDoc(it.visit.doctorConsulted || it.patient.doctorConsulted));
+
+        docFilterDoctorSelect.innerHTML = '<option value="all">All Doctors (Show Everyone)</option>' +
+            docs.map(d => `<option value="${C.escapeHtml(d)}">${C.escapeHtml(d)}</option>`).join('');
+        if (previousVal !== 'all' && docs.some(d => d === previousVal)) {
+            docFilterDoctorSelect.value = previousVal;
+        } else {
+            activeDoctorFilter = 'all';
+            docFilterDoctorSelect.value = 'all';
+        }
+    }
+
+    function updateRoleAccessBanner() {
+        const portal = window.DentalPortal;
+        const isAdmin = portal && portal.isAdmin ? portal.isAdmin() : false;
+        if (docActiveRoleText) {
+            docActiveRoleText.innerHTML = isAdmin
+                ? '👑 Viewing as: <strong>Dr. Jeswin (Admin)</strong> — Full clinical &amp; Accounts access unlocked'
+                : '🩺 Viewing as: <strong>All Doctors (No Password)</strong> — Same access as Dr. Jeswin except Accounts';
+        }
+        if (docQuickAllDoctorsBtn) docQuickAllDoctorsBtn.classList.toggle('active', !isAdmin);
+        if (docQuickJeswinBtn) docQuickJeswinBtn.classList.toggle('active', isAdmin);
     }
 
     function updateCounters(items) {
         const pending = items.filter(i => i.status === 'Pending').length;
         const invoiced = items.filter(i => i.status === 'Invoice Generated').length;
-        const completed = items.filter(i => i.status === 'Completed').length;
+        const completed = allVisitsCount.completed || 0;
         if (pendingCountBadge) pendingCountBadge.textContent = pending;
         if (invoicedCountBadge) invoicedCountBadge.textContent = invoiced;
         if (completedCountBadge) completedCountBadge.textContent = completed;
         if (pillAllCount) pillAllCount.textContent = items.length;
         if (pillPendingCount) pillPendingCount.textContent = pending;
         if (pillInvoicedCount) pillInvoicedCount.textContent = invoiced;
-        if (pillCompletedCount) pillCompletedCount.textContent = completed;
     }
 
     function getStatusBadgeHtml(status) {
@@ -189,15 +251,48 @@ document.addEventListener('DOMContentLoaded', () => {
         return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
     }
 
+    function getLocalYmd(dateObj) {
+        const y = dateObj.getFullYear();
+        const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+        const d = String(dateObj.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    function formatDateGroupLabel(ymd) {
+        if (!ymd) return 'Other Dates';
+        const today = getLocalYmd(new Date());
+        const yestDate = new Date();
+        yestDate.setDate(yestDate.getDate() - 1);
+        const yesterday = getLocalYmd(yestDate);
+        const display = C.formatDisplayDate(ymd);
+        if (ymd === today) return `Today — ${display}`;
+        if (ymd === yesterday) return `Yesterday — ${display}`;
+        return display;
+    }
+
     function renderQueueList() {
         if (!container) return;
         const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
         const qDigits = C.digitsOnly(q);
 
+        const todayYmd = getLocalYmd(new Date());
+        const yestDate = new Date();
+        yestDate.setDate(yestDate.getDate() - 1);
+        const yesterdayYmd = getLocalYmd(yestDate);
+
         const filtered = queueItems.filter(item => {
             if (activeStatusFilter === 'pending' && item.status !== 'Pending') return false;
             if (activeStatusFilter === 'invoiced' && item.status !== 'Invoice Generated') return false;
-            if (activeStatusFilter === 'completed' && item.status !== 'Completed') return false;
+
+            if (activeDateMode === 'today' && item.visitDateYmd !== todayYmd) return false;
+            if (activeDateMode === 'yesterday' && item.visitDateYmd !== yesterdayYmd) return false;
+            if (activeDateMode === 'custom' && activeCustomDate && item.visitDateYmd !== activeCustomDate) return false;
+
+            if (activeDoctorFilter !== 'all') {
+                const entryDoc = C.cleanDoctor(item.visit.doctorConsulted || item.patient.doctorConsulted).toLowerCase();
+                if (entryDoc !== activeDoctorFilter.toLowerCase()) return false;
+            }
+
             if (!q) return true;
 
             const p = item.patient;
@@ -220,97 +315,114 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         if (resultsCounter) {
-            resultsCounter.textContent = `Showing ${filtered.length} of ${queueItems.length} patient visits`;
+            resultsCounter.textContent = `Showing ${filtered.length} active patient${filtered.length === 1 ? '' : 's'}`;
         }
 
         if (filtered.length === 0) {
             container.innerHTML = `
                 <div style="text-align: center; padding: 3rem 1.5rem; background: #ffffff; border-radius: 18px; color: #64748b; border: 2px dashed #cbd5e1;">
                     <div style="font-size: 2rem; margin-bottom: 0.6rem;">🩺</div>
-                    <h3 style="font-size: 1.15rem; font-weight: 800; color: #0f172a; margin-bottom: 0.35rem;">No Patients in This Queue</h3>
-                    <p style="font-size: 0.9rem; max-width: 440px; margin: 0 auto;">Register a patient on the Registration &amp; Revisit page or switch the queue filter above.</p>
+                    <h3 style="font-size: 1.15rem; font-weight: 800; color: #0f172a; margin-bottom: 0.35rem;">No Active Patients Match This Filter</h3>
+                    <p style="font-size: 0.9rem; max-width: 440px; margin: 0 auto;">Completed visits move to Patient Directory &amp; Search Records. Try selecting "All Dates" or register a new patient.</p>
                 </div>
             `;
             return;
         }
 
-        container.innerHTML = `
-            <div class="patients-grid">
-                ${filtered.map((item, idx) => {
-                    const p = item.patient;
-                    const v = item.visit;
-                    const initials = getInitials(p.fullName);
-                    const doctor = C.cleanDoctor(v.doctorConsulted || p.doctorConsulted) || 'Attending Doctor';
-                    const ageVal = C.extractAgeFromDob(p.dob, p.age);
-                    const complaint = v.chiefComplaint || v.diseaseHistory || p.chiefComplaint || '';
-                    const allergies = v.drugAllergies || p.drugAllergies || '';
-                    const treatment = v.treatment || '';
-                    const totalAmt = C.parseNum(v.totalAmount);
-                    const invNo = v.invoiceNo && !String(v.invoiceNo).toLowerCase().includes('sheet') ? C.cleanBillNo(v.invoiceNo) : '';
+        // Group filtered queue items datewise
+        const groups = [];
+        const groupMap = new Map();
+        filtered.forEach((item, idx) => {
+            const key = item.visitDateYmd || 'unknown';
+            if (!groupMap.has(key)) {
+                const g = { key, label: formatDateGroupLabel(item.visitDateYmd), entries: [] };
+                groupMap.set(key, g);
+                groups.push(g);
+            }
+            groupMap.get(key).entries.push({ item, idx });
+        });
 
-                    return `
-                        <div class="patient-card">
-                            <div class="patient-card-header">
-                                <div class="patient-avatar">${C.escapeHtml(initials)}</div>
-                                <div class="patient-card-title-box">
-                                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
-                                        <h3 class="patient-name" style="margin:0;">${C.escapeHtml(p.fullName || 'Patient')}</h3>
-                                        ${getStatusBadgeHtml(item.status)}
+        container.innerHTML = groups.map(group => `
+            <section class="doc-date-group">
+                <div class="doc-date-group-header">
+                    <span>📅 ${C.escapeHtml(group.label)}</span>
+                    <span class="doc-date-group-count">${group.entries.length} ${group.entries.length === 1 ? 'patient' : 'patients'}</span>
+                </div>
+                <div class="patients-grid">
+                    ${group.entries.map(({ item, idx }) => {
+                        const p = item.patient;
+                        const v = item.visit;
+                        const initials = getInitials(p.fullName);
+                        const doctor = C.cleanDoctor(v.doctorConsulted || p.doctorConsulted) || 'Attending Doctor';
+                        const ageVal = C.extractAgeFromDob(p.dob, p.age);
+                        const complaint = v.chiefComplaint || v.diseaseHistory || p.chiefComplaint || '';
+                        const allergies = v.drugAllergies || p.drugAllergies || '';
+                        const treatment = v.treatment || '';
+                        const totalAmt = C.parseNum(v.totalAmount);
+                        const invNo = v.invoiceNo && !String(v.invoiceNo).toLowerCase().includes('sheet') ? C.cleanBillNo(v.invoiceNo) : '';
+
+                        return `
+                            <div class="patient-card">
+                                <div class="patient-card-header">
+                                    <div class="patient-avatar">${C.escapeHtml(initials)}</div>
+                                    <div class="patient-card-title-box">
+                                        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px; flex-wrap:wrap;">
+                                            <h3 class="patient-name" style="margin:0;">${C.escapeHtml(p.fullName || 'Patient')}</h3>
+                                            ${getStatusBadgeHtml(item.status)}
+                                        </div>
+                                        <div class="patient-sub-info" style="margin-top:4px;">
+                                            <span>📞 <a href="tel:${C.escapeHtml(p.phone)}" style="color: #0d9488; font-weight: 600;">${C.escapeHtml(p.phone || 'N/A')}</a></span>
+                                            ${p.opNumber ? `<span class="badge-op" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:2px 8px;border-radius:6px;font-size:0.75rem;font-family:monospace;">${C.escapeHtml(p.opNumber)}</span>` : ''}
+                                            ${ageVal ? `<span>• ${C.escapeHtml(ageVal)} yrs</span>` : ''}
+                                            ${p.gender ? `<span>• ${C.escapeHtml(p.gender)}</span>` : ''}
+                                        </div>
                                     </div>
-                                    <div class="patient-sub-info" style="margin-top:4px;">
-                                        <span>📞 <a href="tel:${C.escapeHtml(p.phone)}" style="color: #0d9488; font-weight: 600;">${C.escapeHtml(p.phone || 'N/A')}</a></span>
-                                        ${p.opNumber ? `<span class="badge-op" style="background:#ccfbf1;color:#0f766e;font-weight:700;padding:2px 8px;border-radius:6px;font-size:0.75rem;font-family:monospace;">${C.escapeHtml(p.opNumber)}</span>` : ''}
-                                        ${ageVal ? `<span>• ${C.escapeHtml(ageVal)} yrs</span>` : ''}
-                                        ${p.gender ? `<span>• ${C.escapeHtml(p.gender)}</span>` : ''}
+                                </div>
+
+                                <div class="patient-meta-grid">
+                                    <div><strong>Doctor:</strong> ${C.escapeHtml(doctor)}</div>
+                                    <div><strong>Date:</strong> ${C.escapeHtml(C.formatDisplayDate(v.date || v.timestamp || p.latestVisit))}</div>
+                                    ${totalAmt > 0 ? `<div><strong>Total:</strong> <span style="color:#0f766e;font-weight:800;">₹${totalAmt.toFixed(2)}</span></div>` : ''}
+                                    ${invNo ? `<div><strong>Invoice:</strong> <span style="font-family:monospace;">#${C.escapeHtml(invNo)}</span></div>` : ''}
+                                </div>
+
+                                ${complaint ? `
+                                    <div class="patient-note-preview">
+                                        <strong>Complaint:</strong> ${C.escapeHtml(complaint)}
                                     </div>
-                                </div>
-                            </div>
+                                ` : ''}
 
-                            <div class="patient-meta-grid">
-                                <div><strong>Doctor:</strong> ${C.escapeHtml(doctor)}</div>
-                                <div><strong>Date:</strong> ${C.escapeHtml(C.formatDisplayDate(v.date || v.timestamp || p.latestVisit))}</div>
-                                ${totalAmt > 0 ? `<div><strong>Total:</strong> <span style="color:#0f766e;font-weight:800;">₹${totalAmt.toFixed(2)}</span></div>` : ''}
-                                ${invNo ? `<div><strong>Invoice:</strong> <span style="font-family:monospace;">#${C.escapeHtml(invNo)}</span></div>` : ''}
-                            </div>
+                                ${treatment ? `
+                                    <div class="patient-note-preview" style="background:#f0fdfa; border-color:#99f6e4; color:#0f766e;">
+                                        <strong>Treatment:</strong> ${C.escapeHtml(treatment)}
+                                    </div>
+                                ` : ''}
 
-                            ${complaint ? `
-                                <div class="patient-note-preview">
-                                    <strong>Complaint:</strong> ${C.escapeHtml(complaint)}
-                                </div>
-                            ` : ''}
+                                ${allergies && allergies.toLowerCase() !== 'none' ? `
+                                    <div class="doc-allergy-alert">⚠️ Allergy: ${C.escapeHtml(allergies)}</div>
+                                ` : ''}
 
-                            ${treatment ? `
-                                <div class="patient-note-preview" style="background:#f0fdfa; border-color:#99f6e4; color:#0f766e;">
-                                    <strong>Treatment:</strong> ${C.escapeHtml(treatment)}
-                                </div>
-                            ` : ''}
-
-                            ${allergies && allergies.toLowerCase() !== 'none' ? `
-                                <div class="doc-allergy-alert">⚠️ Allergy: ${C.escapeHtml(allergies)}</div>
-                            ` : ''}
-
-                            <div class="patient-card-actions" style="margin-top:0.85rem;">
-                                <button type="button" class="action-btn btn-doc-view" data-idx="${idx}">
-                                    <span>👁️</span> View &amp; Enter Treatment
-                                </button>
-                                <div class="patient-card-sub-actions">
-                                    ${(v.invoiceNo || totalAmt > 0) ? `
-                                        <button type="button" class="mini-btn btn-doc-card-inv" data-idx="${idx}" style="background:#0d9488; color:white; font-weight:700; border:none; cursor:pointer; padding:5px 10px; border-radius:6px;">
-                                            <span>🧾</span> Invoice
-                                        </button>
-                                    ` : ''}
-                                    ${item.status !== 'Completed' ? `
+                                <div class="patient-card-actions" style="margin-top:0.85rem;">
+                                    <button type="button" class="action-btn btn-doc-view" data-idx="${idx}">
+                                        <span>👁️</span> View &amp; Enter Treatment
+                                    </button>
+                                    <div class="patient-card-sub-actions">
+                                        ${(v.invoiceNo || totalAmt > 0) ? `
+                                            <button type="button" class="mini-btn btn-doc-card-inv" data-idx="${idx}" style="background:#0d9488; color:white; font-weight:700; border:none; cursor:pointer; padding:5px 10px; border-radius:6px;">
+                                                <span>🧾</span> Invoice
+                                            </button>
+                                        ` : ''}
                                         <button type="button" class="mini-btn btn-doc-card-complete" data-idx="${idx}" style="background:#16a34a; color:white; font-weight:700; border:none; cursor:pointer; padding:5px 10px; border-radius:6px;">
-                                            <span>✅</span> Mark Completed
+                                            <span>✅</span> Completed
                                         </button>
-                                    ` : ''}
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                    `;
-                }).join('')}
-            </div>
-        `;
+                        `;
+                    }).join('')}
+                </div>
+            </section>
+        `).join('');
 
         container.querySelectorAll('.btn-doc-view').forEach(btn => {
             btn.addEventListener('click', () => {
@@ -345,6 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (cached.patients.length > 0) {
             allPatientsList = cached.patients;
             queueItems = buildQueueItems(allPatientsList);
+            populateDoctorFilterDropdown(queueItems);
             updateCounters(queueItems);
             renderQueueList();
         }
@@ -355,6 +468,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const snap = await C.syncAllFromCloud({ force });
             allPatientsList = snap.patients || [];
             queueItems = buildQueueItems(allPatientsList);
+            populateDoctorFilterDropdown(queueItems);
             updateCounters(queueItems);
             renderQueueList();
         } catch (err) {
@@ -760,8 +874,8 @@ document.addEventListener('DOMContentLoaded', () => {
         renderQueueList();
 
         showToast(
-            'Visit Marked Completed ✅',
-            `${p.fullName || 'Patient'} consultation marked as completed${res.synced ? ' & synced' : ''}.`,
+            'Completed & Moved ✅',
+            `${p.fullName || 'Patient'} removed from Doctor Queue and saved in Patient Directory${res.synced ? ' & synced' : ''}.`,
             'success'
         );
     }
@@ -867,9 +981,83 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
-    if (refreshBtn) refreshBtn.addEventListener('click', () => loadDoctorQueue(true));
-    window.addEventListener('dental_role_changed', () => loadDoctorQueue(false));
+    document.querySelectorAll('.doc-date-pill[data-date-mode]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.doc-date-pill[data-date-mode]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            activeDateMode = btn.getAttribute('data-date-mode') || 'all';
+            if (activeDateMode !== 'custom' && docDatePickerInput) {
+                docDatePickerInput.value = '';
+                activeCustomDate = '';
+                if (docClearDateBtn) docClearDateBtn.style.display = 'none';
+            }
+            renderQueueList();
+        });
+    });
 
+    if (docDatePickerInput) {
+        docDatePickerInput.addEventListener('change', () => {
+            activeCustomDate = docDatePickerInput.value || '';
+            if (activeCustomDate) {
+                activeDateMode = 'custom';
+                document.querySelectorAll('.doc-date-pill[data-date-mode]').forEach(b => b.classList.remove('active'));
+                if (docClearDateBtn) docClearDateBtn.style.display = 'inline-flex';
+            } else {
+                activeDateMode = 'all';
+                const allBtn = document.querySelector('.doc-date-pill[data-date-mode="all"]');
+                if (allBtn) allBtn.classList.add('active');
+                if (docClearDateBtn) docClearDateBtn.style.display = 'none';
+            }
+            renderQueueList();
+        });
+    }
+
+    if (docClearDateBtn && docDatePickerInput) {
+        docClearDateBtn.addEventListener('click', () => {
+            docDatePickerInput.value = '';
+            activeCustomDate = '';
+            activeDateMode = 'all';
+            docClearDateBtn.style.display = 'none';
+            document.querySelectorAll('.doc-date-pill[data-date-mode]').forEach(b => b.classList.remove('active'));
+            const allBtn = document.querySelector('.doc-date-pill[data-date-mode="all"]');
+            if (allBtn) allBtn.classList.add('active');
+            renderQueueList();
+        });
+    }
+
+    if (docFilterDoctorSelect) {
+        docFilterDoctorSelect.addEventListener('change', () => {
+            activeDoctorFilter = docFilterDoctorSelect.value || 'all';
+            renderQueueList();
+        });
+    }
+
+    if (docQuickAllDoctorsBtn) {
+        docQuickAllDoctorsBtn.addEventListener('click', () => {
+            if (window.DentalPortal && window.DentalPortal.setRole) {
+                window.DentalPortal.setRole('doctor');
+            }
+            activeDoctorFilter = 'all';
+            if (docFilterDoctorSelect) docFilterDoctorSelect.value = 'all';
+            renderQueueList();
+        });
+    }
+
+    if (docQuickJeswinBtn) {
+        docQuickJeswinBtn.addEventListener('click', () => {
+            if (window.DentalPortal && window.DentalPortal.setRole) {
+                window.DentalPortal.setRole('admin');
+            }
+        });
+    }
+
+    if (refreshBtn) refreshBtn.addEventListener('click', () => loadDoctorQueue(true));
+    window.addEventListener('dental_role_changed', () => {
+        updateRoleAccessBanner();
+        loadDoctorQueue(false);
+    });
+
+    updateRoleAccessBanner();
     loadDoctorQueue(false);
 });
 

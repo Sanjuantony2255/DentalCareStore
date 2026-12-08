@@ -27,9 +27,19 @@ class DoctorScreen extends StatefulWidget {
   State<DoctorScreen> createState() => _DoctorScreenState();
 }
 
+class _DoctorQueueBuildResult {
+  final List<_DoctorQueueEntry> activeEntries;
+  final int completedCount;
+
+  const _DoctorQueueBuildResult({required this.activeEntries, required this.completedCount});
+}
+
 class _DoctorScreenState extends State<DoctorScreen> {
   final _searchCtrl = TextEditingController();
-  String _statusFilter = 'All'; // 'All', 'Pending', 'Invoice Generated', 'Completed'
+  String _statusFilter = 'All'; // 'All', 'Pending', 'Invoice Generated'
+  String _dateMode = 'All Dates'; // 'All Dates', 'Today', 'Yesterday', 'Custom'
+  DateTime? _customDate;
+  String _selectedDoctorFilter = 'All Doctors';
   bool _syncing = false;
 
   @override
@@ -38,11 +48,32 @@ class _DoctorScreenState extends State<DoctorScreen> {
     super.dispose();
   }
 
-  List<_DoctorQueueEntry> _buildQueueEntries() {
+  String _ymdFor(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
+
+  String _extractYmd(String raw) {
+    final trimmed = raw.trim();
+    final match = RegExp(r'^(\d{4}-\d{2}-\d{2})').firstMatch(trimmed);
+    if (match != null) return match.group(1)!;
+    final parsed = DateTime.tryParse(trimmed);
+    if (parsed != null) return _ymdFor(parsed);
+    return '';
+  }
+
+  String _cleanDoctorLabel(String raw) {
+    return raw.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+  }
+
+  _DoctorQueueBuildResult _buildQueueEntries() {
     final entries = <_DoctorQueueEntry>[];
+    int completedCount = 0;
+
     for (final patient in widget.storage.patients) {
       if (patient.visits.isNotEmpty) {
         for (final visit in patient.visits) {
+          if (visit.status == 'Completed') {
+            completedCount++;
+            continue; // Completed patients are removed from Doctor Queue page only
+          }
           entries.add(_DoctorQueueEntry(patient: patient, visit: visit));
         }
       } else {
@@ -70,11 +101,43 @@ class _DoctorScreenState extends State<DoctorScreen> {
     }
 
     entries.sort((a, b) {
-      final rankCmp = statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
-      if (rankCmp != 0) return rankCmp;
-      return b.visit.date.compareTo(a.visit.date);
+      final dateA = _extractYmd(a.visit.date);
+      final dateB = _extractYmd(b.visit.date);
+      final dateCmp = dateB.compareTo(dateA);
+      if (dateCmp != 0) return dateCmp;
+      return statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
     });
-    return entries;
+    return _DoctorQueueBuildResult(activeEntries: entries, completedCount: completedCount);
+  }
+
+  String _formatDateHeader(String ymd) {
+    if (ymd.isEmpty) return 'Other Dates';
+    final now = DateTime.now();
+    final today = _ymdFor(now);
+    final yesterday = _ymdFor(now.subtract(const Duration(days: 1)));
+    String formatted = ymd;
+    try {
+      formatted = DateFormat('dd MMM yyyy').format(DateTime.parse(ymd));
+    } catch (_) {}
+    if (ymd == today) return 'Today — $formatted';
+    if (ymd == yesterday) return 'Yesterday — $formatted';
+    return formatted;
+  }
+
+  Future<void> _pickCustomDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _customDate ?? now,
+      firstDate: DateTime(2020),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _customDate = picked;
+        _dateMode = 'Custom';
+      });
+    }
   }
 
   Future<void> _refreshQueue() async {
@@ -129,8 +192,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
       SnackBar(
         content: Text(
           ok
-              ? '${entry.patient.name} marked as Completed.'
-              : '${entry.patient.name} marked Completed locally (will sync when online).',
+              ? '${entry.patient.name} marked Completed & removed from Doctor Queue.'
+              : '${entry.patient.name} marked Completed & removed from Doctor Queue (offline sync queued).',
         ),
         backgroundColor: AppTheme.statusSuccess,
       ),
@@ -194,14 +257,56 @@ class _DoctorScreenState extends State<DoctorScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allEntries = _buildQueueEntries();
+    return AnimatedBuilder(
+      animation: widget.storage,
+      builder: (context, _) {
+        return _buildQueueContent(context);
+      },
+    );
+  }
+
+  Widget _buildQueueContent(BuildContext context) {
+    final built = _buildQueueEntries();
+    final allEntries = built.activeEntries;
     final pendingCount = allEntries.where((e) => e.visit.status == 'Pending').length;
     final invoicedCount = allEntries.where((e) => e.visit.status == 'Invoice Generated').length;
-    final completedCount = allEntries.where((e) => e.visit.status == 'Completed').length;
+    final completedCount = built.completedCount;
+
+    final now = DateTime.now();
+    final todayYmd = _ymdFor(now);
+    final yesterdayYmd = _ymdFor(now.subtract(const Duration(days: 1)));
+    final customYmd = _customDate != null ? _ymdFor(_customDate!) : '';
+
+    final doctorSet = <String>{'All Doctors'};
+    for (final d in kClinicDoctors) {
+      if (d != 'Other (Type Manually)') {
+        final cleaned = _cleanDoctorLabel(d);
+        if (cleaned.isNotEmpty) doctorSet.add(cleaned);
+      }
+    }
+    for (final e in allEntries) {
+      final cleaned = _cleanDoctorLabel(e.visit.doctor.isNotEmpty ? e.visit.doctor : e.patient.doctor);
+      if (cleaned.isNotEmpty) doctorSet.add(cleaned);
+    }
+    final doctorOptions = doctorSet.toList();
+    if (!doctorOptions.contains(_selectedDoctorFilter)) {
+      _selectedDoctorFilter = 'All Doctors';
+    }
 
     final q = _searchCtrl.text.trim().toLowerCase();
     final filtered = allEntries.where((entry) {
       if (_statusFilter != 'All' && entry.visit.status != _statusFilter) return false;
+
+      final entryYmd = _extractYmd(entry.visit.date);
+      if (_dateMode == 'Today' && entryYmd != todayYmd) return false;
+      if (_dateMode == 'Yesterday' && entryYmd != yesterdayYmd) return false;
+      if (_dateMode == 'Custom' && customYmd.isNotEmpty && entryYmd != customYmd) return false;
+
+      if (_selectedDoctorFilter != 'All Doctors') {
+        final docLabel = _cleanDoctorLabel(entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor);
+        if (docLabel.toLowerCase() != _selectedDoctorFilter.toLowerCase()) return false;
+      }
+
       if (q.isEmpty) return true;
       final hay = [
         entry.patient.name,
@@ -215,6 +320,13 @@ class _DoctorScreenState extends State<DoctorScreen> {
       ].join(' ').toLowerCase();
       return hay.contains(q);
     }).toList();
+
+    // Group datewise
+    final dateGroups = <String, List<_DoctorQueueEntry>>{};
+    for (final entry in filtered) {
+      final ymd = _extractYmd(entry.visit.date);
+      dateGroups.putIfAbsent(ymd, () => []).add(entry);
+    }
 
     return RefreshIndicator(
       onRefresh: _refreshQueue,
@@ -246,7 +358,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'Click View on any patient to record clinical treatment, generate invoice, and mark as completed.',
+                            'Click View to enter treatments & generate invoice. Mark Completed to remove from this queue.',
                             style: TextStyle(color: Colors.white70, fontSize: 12.5),
                           ),
                         ],
@@ -265,7 +377,22 @@ class _DoctorScreenState extends State<DoctorScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    widget.storage.isAdmin
+                        ? '👑 Dr. Jeswin (Admin): Full clinical & Accounts access'
+                        : '🩺 All Doctors Mode (No Password): All clinical views except Accounts',
+                    style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -297,15 +424,73 @@ class _DoctorScreenState extends State<DoctorScreen> {
             ),
           ),
           const SizedBox(height: 10),
+          // Datewise filter controls
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: ['All', 'Pending', 'Invoice Generated', 'Completed'].map((status) {
+              children: [
+                ...['All Dates', 'Today', 'Yesterday'].map((mode) {
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(mode, style: const TextStyle(fontSize: 12)),
+                      selected: _dateMode == mode,
+                      onSelected: (_) => setState(() {
+                        _dateMode = mode;
+                        _customDate = null;
+                      }),
+                      selectedColor: AppTheme.primarySubtle,
+                    ),
+                  );
+                }),
+                ActionChip(
+                  avatar: const Icon(Icons.calendar_today, size: 15),
+                  label: Text(
+                    _dateMode == 'Custom' && _customDate != null
+                        ? DateFormat('dd MMM yyyy').format(_customDate!)
+                        : 'Pick Date',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  backgroundColor: _dateMode == 'Custom' ? AppTheme.primarySubtle : null,
+                  onPressed: _pickCustomDate,
+                ),
+                if (_dateMode == 'Custom')
+                  IconButton(
+                    icon: const Icon(Icons.close, size: 18),
+                    tooltip: 'Clear Date Filter',
+                    onPressed: () => setState(() {
+                      _customDate = null;
+                      _dateMode = 'All Dates';
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            initialValue: _selectedDoctorFilter,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Doctor Filter',
+              prefixIcon: Icon(Icons.medical_services_outlined, size: 19),
+            ),
+            items: doctorOptions
+                .map((d) => DropdownMenuItem(value: d, child: Text(d, overflow: TextOverflow.ellipsis)))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _selectedDoctorFilter = v);
+            },
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['All', 'Pending', 'Invoice Generated'].map((status) {
                 final selected = _statusFilter == status;
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: FilterChip(
-                    label: Text(status == 'Invoice Generated' ? 'Invoiced' : status),
+                    label: Text(status == 'All' ? 'All Active' : (status == 'Invoice Generated' ? 'Invoiced' : status)),
                     selected: selected,
                     onSelected: (_) => setState(() => _statusFilter = status),
                     selectedColor: AppTheme.primarySubtle,
@@ -326,8 +511,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
                     const SizedBox(height: 10),
                     Text(
                       allEntries.isEmpty
-                          ? 'No patients queued yet. Staff can save patient details on the Register page.'
-                          : 'No visits match the selected filter.',
+                          ? 'No active patients in queue. Completed consultations appear in Patients Directory.'
+                          : 'No active visits match the selected date or filter.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: AppTheme.textMutedLight, fontSize: 13.5),
                     ),
@@ -336,178 +521,218 @@ class _DoctorScreenState extends State<DoctorScreen> {
               ),
             )
           else
-            ...filtered.map((entry) {
-              final hasAllergy = entry.patient.drugAllergies.trim().isNotEmpty &&
-                  entry.patient.drugAllergies.trim().toLowerCase() != 'none';
-              final existingInv = _findInvoiceForEntry(entry);
-              final treatmentLabel = entry.visit.treatment.isNotEmpty
-                  ? entry.visit.treatment
-                  : entry.visit.notes;
+            ...dateGroups.entries.expand((group) {
+              final groupWidgets = <Widget>[
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.calendar_month_rounded, size: 17, color: AppTheme.primaryDark),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _formatDateHeader(group.key),
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryDark,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppTheme.primarySubtle,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${group.value.length}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.primaryDark,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ];
+              groupWidgets.addAll(group.value.map((entry) => _buildEntryCard(entry)));
+              return groupWidgets;
+            }),
+        ],
+      ),
+    );
+  }
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
+  Widget _buildEntryCard(_DoctorQueueEntry entry) {
+    final hasAllergy = entry.patient.drugAllergies.trim().isNotEmpty &&
+        entry.patient.drugAllergies.trim().toLowerCase() != 'none';
+    final existingInv = _findInvoiceForEntry(entry);
+    final treatmentLabel = entry.visit.treatment.isNotEmpty
+        ? entry.visit.treatment
+        : entry.visit.notes;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Wrap(
-                                    spacing: 8,
-                                    runSpacing: 4,
-                                    crossAxisAlignment: WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        entry.patient.name,
-                                        style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w800,
-                                          color: AppTheme.textMainLight,
-                                        ),
-                                      ),
-                                      if (entry.patient.opNumber.isNotEmpty)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                          decoration: BoxDecoration(
-                                            color: AppTheme.primarySubtle,
-                                            borderRadius: BorderRadius.circular(12),
-                                          ),
-                                          child: Text(
-                                            'OP: ${entry.patient.opNumber}',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.w700,
-                                              color: AppTheme.primaryDark,
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '📞 ${entry.patient.phone.isNotEmpty ? entry.patient.phone : 'No Phone'} • 📅 ${entry.visit.date}'
-                                    '${entry.patient.age > 0 ? ' • ${entry.patient.age}y ${entry.patient.gender}' : ''}',
-                                    style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: _statusBg(entry.visit.status),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                entry.visit.status,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: _statusFg(entry.visit.status),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (hasAllergy) ...[
-                          const SizedBox(height: 8),
-                          Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFFEF2F2),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: const Color(0xFFFCA5A5)),
-                            ),
-                            child: Text(
-                              '⚠️ Drug Allergy: ${entry.patient.drugAllergies}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFFB91C1C),
-                              ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        if (entry.visit.doctor.isNotEmpty || entry.patient.doctor.isNotEmpty)
-                          Text(
-                            '🩺 ${entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor}',
-                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                          ),
-                        if (entry.visit.chiefComplaint.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Complaint: ${entry.visit.chiefComplaint}',
-                            style: const TextStyle(fontSize: 12.5, color: AppTheme.textMainLight),
-                          ),
-                        ],
-                        if (treatmentLabel.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Treatment: $treatmentLabel',
-                            style: const TextStyle(fontSize: 12.5, color: AppTheme.primaryDark, fontWeight: FontWeight.w600),
-                          ),
-                        ],
-                        if (entry.visit.amount > 0) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'Total Billed: ₹${entry.visit.amount.toStringAsFixed(2)}'
-                            '${entry.visit.balanceRemaining > 0 ? ' (Balance: ₹${entry.visit.balanceRemaining.toStringAsFixed(2)})' : ''}',
-                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
-                          ),
-                        ],
-                        const SizedBox(height: 12),
                         Wrap(
                           spacing: 8,
-                          runSpacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            ElevatedButton.icon(
-                              onPressed: () => _openTreatmentDialog(entry),
-                              icon: const Icon(Icons.visibility_outlined, size: 16),
-                              label: const Text('View'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.primaryTeal,
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                            Text(
+                              entry.patient.name,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.textMainLight,
                               ),
                             ),
-                            if (existingInv != null)
-                              OutlinedButton.icon(
-                                onPressed: () => _openInvoiceDialog(entry, existingInv),
-                                icon: const Icon(Icons.receipt_long_outlined, size: 16),
-                                label: const Text('Invoice'),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            if (entry.patient.opNumber.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.primarySubtle,
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                              ),
-                            if (entry.visit.status != 'Completed')
-                              ElevatedButton.icon(
-                                onPressed: () => _markCompleted(entry),
-                                icon: const Icon(Icons.check_circle_outline, size: 16),
-                                label: const Text('Mark as Completed'),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppTheme.statusSuccess,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                child: Text(
+                                  'OP: ${entry.patient.opNumber}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppTheme.primaryDark,
+                                  ),
                                 ),
                               ),
                           ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '📞 ${entry.patient.phone.isNotEmpty ? entry.patient.phone : 'No Phone'} • 📅 ${entry.visit.date}'
+                          '${entry.patient.age > 0 ? ' • ${entry.patient.age}y ${entry.patient.gender}' : ''}',
+                          style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
                         ),
                       ],
                     ),
                   ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _statusBg(entry.visit.status),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      entry.visit.status,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: _statusFg(entry.visit.status),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (hasAllergy) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFFCA5A5)),
+                  ),
+                  child: Text(
+                    '⚠️ Drug Allergy: ${entry.patient.drugAllergies}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFB91C1C),
+                    ),
+                  ),
                 ),
-              );
-            }),
-        ],
+              ],
+              const SizedBox(height: 8),
+              if (entry.visit.doctor.isNotEmpty || entry.patient.doctor.isNotEmpty)
+                Text(
+                  '🩺 ${entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor}',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              if (entry.visit.chiefComplaint.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Complaint: ${entry.visit.chiefComplaint}',
+                  style: const TextStyle(fontSize: 12.5, color: AppTheme.textMainLight),
+                ),
+              ],
+              if (treatmentLabel.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Treatment: $treatmentLabel',
+                  style: const TextStyle(fontSize: 12.5, color: AppTheme.primaryDark, fontWeight: FontWeight.w600),
+                ),
+              ],
+              if (entry.visit.amount > 0) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Total Billed: ₹${entry.visit.amount.toStringAsFixed(2)}'
+                  '${entry.visit.balanceRemaining > 0 ? ' (Balance: ₹${entry.visit.balanceRemaining.toStringAsFixed(2)})' : ''}',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ElevatedButton.icon(
+                    onPressed: () => _openTreatmentDialog(entry),
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: const Text('View'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    ),
+                  ),
+                  if (existingInv != null)
+                    OutlinedButton.icon(
+                      onPressed: () => _openInvoiceDialog(entry, existingInv),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                      label: const Text('Invoice'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
+                    ),
+                  ElevatedButton.icon(
+                    onPressed: () => _markCompleted(entry),
+                    icon: const Icon(Icons.check_circle_outline, size: 16),
+                    label: const Text('Completed'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.statusSuccess,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

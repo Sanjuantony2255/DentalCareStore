@@ -94,9 +94,14 @@
         const navLinks = appSidebar.querySelectorAll('.sidebar-link');
         navLinks.forEach(link => {
             link.addEventListener('click', (e) => {
-                // If this is a Doctor/Admin-only link and current role is staff, intercept
                 const href = link.getAttribute('href');
-                if ((href === 'accounts.html' || href === 'doctor.html') && getRole() === 'staff') {
+                const role = getRole();
+                if (href === 'accounts.html' && role !== 'admin') {
+                    e.preventDefault();
+                    showAdminRequiredModal(href);
+                    return;
+                }
+                if (href === 'doctor.html' && !canAccessDoctor()) {
                     e.preventDefault();
                     showAdminRequiredModal(href);
                     return;
@@ -107,12 +112,23 @@
             });
         });
 
-        // 4. Role Management: Admin vs Staff
-        // 4. Role Management: Admin vs Staff (Owner: Dr. Jeswin)
+        // 4. Role Management: Staff vs All Doctors (No Password) vs Dr. Jeswin (Admin Password)
         const ADMIN_PASSWORD = '118022';
 
         function getRole() {
-            return sessionStorage.getItem('dental_user_role') || 'staff';
+            const raw = sessionStorage.getItem('dental_user_role') || 'staff';
+            return (raw === 'admin' || raw === 'doctor' || raw === 'staff') ? raw : 'staff';
+        }
+
+        function canAccessDoctor() {
+            const r = getRole();
+            return r === 'admin' || r === 'doctor';
+        }
+
+        function getRoleLabel(role) {
+            if (role === 'admin') return '👑 Dr. Jeswin';
+            if (role === 'doctor') return '🩺 All Doctors';
+            return '👤 Staff';
         }
 
         function showRoleToast(msg, type) {
@@ -223,10 +239,10 @@
         }
 
         function setRole(newRole, onSuccess) {
-            const targetRole = (newRole === 'staff') ? 'staff' : 'admin';
+            const targetRole = (newRole === 'admin' || newRole === 'doctor' || newRole === 'staff') ? newRole : 'staff';
             const currentRole = getRole();
 
-            if (targetRole === 'admin' && currentRole === 'staff') {
+            if (targetRole === 'admin' && currentRole !== 'admin') {
                 promptAdminPassword(() => {
                     if (typeof onSuccess === 'function') onSuccess();
                 });
@@ -234,6 +250,11 @@
             }
 
             actuallySetRole(targetRole);
+            if (targetRole === 'doctor') {
+                showRoleToast('🩺 All Doctors mode active (Accounts remain Dr. Jeswin protected)', 'success');
+            } else if (targetRole === 'staff') {
+                showRoleToast('👤 Switched to Staff mode', 'success');
+            }
             if (typeof onSuccess === 'function') {
                 onSuccess();
             }
@@ -255,11 +276,12 @@
             roleBox.innerHTML = `
                 <div class="sidebar-role-label">
                     <span>PORTAL ROLE</span>
-                    <span style="opacity:0.85;">${current === 'admin' ? '👑 Doctor / Admin' : '👤 Staff'}</span>
+                    <span style="opacity:0.9;">${getRoleLabel(current)}</span>
                 </div>
                 <div class="sidebar-role-toggle">
-                    <button type="button" class="role-btn ${current === 'admin' ? 'active' : ''}" data-role="admin">👑 Doctor / Admin</button>
-                    <button type="button" class="role-btn ${current === 'staff' ? 'active' : ''}" data-role="staff">👤 Staff</button>
+                    <button type="button" class="role-btn ${current === 'staff' ? 'active' : ''}" data-role="staff" title="Staff intake mode">👤 Staff</button>
+                    <button type="button" class="role-btn ${current === 'doctor' ? 'active' : ''}" data-role="doctor" title="All Doctors mode (No Password, Accounts restricted)">🩺 Doctors</button>
+                    <button type="button" class="role-btn ${current === 'admin' ? 'active' : ''}" data-role="admin" title="Dr. Jeswin Admin mode (Password required)">👑 Dr. Jeswin</button>
                 </div>
             `;
             roleBox.querySelectorAll('.role-btn').forEach(btn => {
@@ -268,6 +290,46 @@
                     setRole(btn.getAttribute('data-role'));
                 });
             });
+        }
+
+        function showMobileRolePickerModal() {
+            const existing = document.getElementById('mobileRolePickerModal');
+            if (existing) existing.remove();
+            const current = getRole();
+            const modal = document.createElement('div');
+            modal.id = 'mobileRolePickerModal';
+            modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.6);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:99999;padding:1rem;';
+            modal.innerHTML = `
+                <div style="background:white;border-radius:16px;max-width:380px;width:100%;padding:1.35rem;box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
+                    <h3 style="margin:0 0 0.35rem 0;font-size:1.1rem;font-weight:800;color:#0f172a;">Select Portal Role</h3>
+                    <p style="margin:0 0 1rem 0;font-size:0.82rem;color:#64748b;">Doctors see all clinical views except Accounts. Dr. Jeswin requires Admin password for Accounts.</p>
+                    <div style="display:flex;flex-direction:column;gap:0.6rem;">
+                        <button type="button" class="mobile-pick-role-btn" data-role="doctor" style="text-align:left;padding:0.75rem 0.9rem;border-radius:10px;border:1.5px solid ${current === 'doctor' ? '#0d9488' : '#e2e8f0'};background:${current === 'doctor' ? '#f0fdfa' : '#fff'};cursor:pointer;">
+                            <div style="font-weight:800;color:#0f172a;font-size:0.92rem;">🩺 All Doctors (No Password)</div>
+                            <div style="font-size:0.76rem;color:#64748b;">Full clinical &amp; doctor queue access except Accounts</div>
+                        </button>
+                        <button type="button" class="mobile-pick-role-btn" data-role="admin" style="text-align:left;padding:0.75rem 0.9rem;border-radius:10px;border:1.5px solid ${current === 'admin' ? '#0d9488' : '#e2e8f0'};background:${current === 'admin' ? '#eff6ff' : '#fff'};cursor:pointer;">
+                            <div style="font-weight:800;color:#0f172a;font-size:0.92rem;">👑 Dr. Jeswin (Admin Password 🔒)</div>
+                            <div style="font-size:0.76rem;color:#64748b;">Full access including Accounts &amp; Revenue</div>
+                        </button>
+                        <button type="button" class="mobile-pick-role-btn" data-role="staff" style="text-align:left;padding:0.75rem 0.9rem;border-radius:10px;border:1.5px solid ${current === 'staff' ? '#f59e0b' : '#e2e8f0'};background:${current === 'staff' ? '#fffbeb' : '#fff'};cursor:pointer;">
+                            <div style="font-weight:800;color:#0f172a;font-size:0.92rem;">👤 Staff</div>
+                            <div style="font-size:0.76rem;color:#64748b;">Patient Registration, Revisit &amp; Appointments</div>
+                        </button>
+                    </div>
+                    <button type="button" id="closeMobileRoleModalBtn" style="margin-top:0.9rem;width:100%;padding:0.6rem;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#475569;font-weight:600;cursor:pointer;">Close</button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.querySelectorAll('.mobile-pick-role-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const r = btn.getAttribute('data-role');
+                    modal.remove();
+                    setRole(r);
+                });
+            });
+            document.getElementById('closeMobileRoleModalBtn').addEventListener('click', () => modal.remove());
+            modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
         }
 
         function renderMobileRolePill() {
@@ -284,27 +346,34 @@
                 } else {
                     mobileBar.appendChild(pill);
                 }
-                pill.addEventListener('click', () => {
-                    const nextRole = getRole() === 'admin' ? 'staff' : 'admin';
-                    setRole(nextRole);
-                });
+                pill.addEventListener('click', showMobileRolePickerModal);
             }
             const role = getRole();
-            pill.innerHTML = role === 'admin' ? '👑 Admin (Dr. Jeswin)' : '👤 Staff';
-            pill.setAttribute('title', `Active role: ${role}. Click to switch.`);
+            pill.innerHTML = getRoleLabel(role);
+            pill.setAttribute('title', `Active role: ${role}. Tap to switch.`);
         }
 
         function updateAccountsLinkAccess() {
             const role = getRole();
             const restrictedTargets = [
-                { selector: 'a[href="accounts.html"]', label: 'Admin Only: Restricted for Staff', badgeText: '🔒 Admin' },
-                { selector: 'a[href="doctor.html"]', label: 'Doctor / Admin Only: Unlock Doctor Mode', badgeText: '🔒 Doctor' }
+                {
+                    selector: 'a[href="accounts.html"]',
+                    locked: role !== 'admin',
+                    label: 'Dr. Jeswin Only (Password Protected)',
+                    badgeText: '🔒 Dr. Jeswin'
+                },
+                {
+                    selector: 'a[href="doctor.html"]',
+                    locked: !canAccessDoctor(),
+                    label: 'Switch to All Doctors (No Password) or Dr. Jeswin',
+                    badgeText: '🩺 Doctors'
+                }
             ];
             restrictedTargets.forEach(item => {
                 const linkEl = appSidebar.querySelector(item.selector);
                 if (!linkEl) return;
                 let badge = linkEl.querySelector('.role-lock-badge');
-                if (role === 'staff') {
+                if (item.locked) {
                     linkEl.classList.add('role-locked');
                     linkEl.setAttribute('title', item.label);
                     if (!badge) {
@@ -328,24 +397,36 @@
             if (existing) existing.remove();
 
             const isDoctorTarget = String(targetHref).includes('doctor');
-            const featureName = isDoctorTarget ? 'Doctor Treatments &amp; Invoice Generation' : 'Accounts &amp; Revenue';
+            const featureName = isDoctorTarget ? 'Doctor Patient Queue &amp; Treatments' : 'Accounts &amp; Revenue';
 
             const modal = document.createElement('div');
             modal.id = 'adminRequiredModal';
             modal.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.6);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;z-index:99999;padding:1rem;';
             modal.innerHTML = `
-                <div style="background:white;border-radius:16px;max-width:440px;width:100%;padding:1.75rem;text-align:center;box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
-                    <div style="width:54px;height:54px;border-radius:50%;background:#fee2e2;color:#dc2626;font-size:1.75rem;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;">🔒</div>
-                    <h3 style="font-size:1.25rem;font-weight:800;color:#0f172a;margin-bottom:0.5rem;">${isDoctorTarget ? 'Doctor / Admin Access Required' : 'Admin Access Required'}</h3>
-                    <p style="font-size:0.9rem;color:#64748b;line-height:1.5;margin-bottom:1.5rem;">Only Doctors / Administrators (Dr. Jeswin) can access ${featureName}. Your current active role is <strong>Staff</strong>.</p>
-                    <div style="display:flex;gap:0.6rem;justify-content:center;">
-                        <button type="button" id="modalSwitchAdminBtn" style="background:#0f766e;color:white;border:none;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;cursor:pointer;">👑 Unlock Doctor / Admin</button>
+                <div style="background:white;border-radius:16px;max-width:460px;width:100%;padding:1.75rem;text-align:center;box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
+                    <div style="width:54px;height:54px;border-radius:50%;background:${isDoctorTarget ? '#ccfbf1' : '#fee2e2'};color:${isDoctorTarget ? '#0f766e' : '#dc2626'};font-size:1.75rem;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;">${isDoctorTarget ? '🩺' : '🔒'}</div>
+                    <h3 style="font-size:1.22rem;font-weight:800;color:#0f172a;margin-bottom:0.5rem;">${isDoctorTarget ? 'Doctor Mode Selection' : 'Dr. Jeswin Admin Access Required'}</h3>
+                    <p style="font-size:0.9rem;color:#64748b;line-height:1.5;margin-bottom:1.35rem;">${isDoctorTarget
+                        ? `Choose <strong>All Doctors (No Password)</strong> to enter treatments &amp; invoices for all doctors, or unlock <strong>Dr. Jeswin</strong> with admin password.`
+                        : `Only <strong>Dr. Jeswin (Admin)</strong> can view ${featureName}. Current role: <strong>${getRoleLabel(getRole())}</strong>.`}</p>
+                    <div style="display:flex;gap:0.6rem;justify-content:center;flex-wrap:wrap;">
+                        ${isDoctorTarget ? `<button type="button" id="modalSwitchDoctorsBtn" style="background:#0d9488;color:white;border:none;padding:0.65rem 1.15rem;border-radius:8px;font-weight:700;cursor:pointer;">🩺 All Doctors (No Password)</button>` : ''}
+                        <button type="button" id="modalSwitchAdminBtn" style="background:#1e3a8a;color:white;border:none;padding:0.65rem 1.15rem;border-radius:8px;font-weight:700;cursor:pointer;">👑 Dr. Jeswin (Password)</button>
                         <button type="button" id="modalCloseAdminBtn" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;padding:0.65rem 1rem;border-radius:8px;font-weight:600;cursor:pointer;">Cancel</button>
                     </div>
                 </div>
             `;
             document.body.appendChild(modal);
 
+            const docsBtn = document.getElementById('modalSwitchDoctorsBtn');
+            if (docsBtn) {
+                docsBtn.addEventListener('click', () => {
+                    modal.remove();
+                    setRole('doctor', () => {
+                        window.location.href = targetHref || 'doctor.html';
+                    });
+                });
+            }
             document.getElementById('modalSwitchAdminBtn').addEventListener('click', () => {
                 modal.remove();
                 setRole('admin', () => {
@@ -373,35 +454,40 @@
 
             let restrictedCard = document.getElementById('accountsRestrictedCard');
             const pageSections = Array.from(container.children).filter(el => el.id !== 'accountsRestrictedCard');
+            const isBlocked = isAccounts ? (role !== 'admin') : !canAccessDoctor();
 
-            if (role === 'staff') {
+            if (isBlocked) {
                 pageSections.forEach(el => { el.style.display = 'none'; });
                 if (!restrictedCard) {
                     restrictedCard = document.createElement('div');
                     restrictedCard.id = 'accountsRestrictedCard';
                     restrictedCard.className = 'admin-restricted-view fade-in';
-                    restrictedCard.innerHTML = `
-                        <div class="restricted-icon">${isDoctorPage ? '🩺' : '🔒'}</div>
-                        <h2>${isDoctorPage ? 'Doctor / Admin Mode Required' : 'Admin Access Restricted'}</h2>
-                        <p>${isDoctorPage
-                            ? 'Only Doctors / Administrators (Dr. Jeswin) can enter treatments, generate invoices, and mark consultations completed. Your current active role is <strong>Staff</strong>.'
-                            : 'Only clinic administrators (Dr. Jeswin) have the right to view Accounts &amp; Revenue analytics. Your current active role is <strong>Staff</strong>.'}</p>
-                        <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;">
-                            <button type="button" id="cardSwitchAdminBtn" style="background:#0f766e;color:white;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;border:none;cursor:pointer;">
-                                👑 Unlock Doctor / Admin Mode
-                            </button>
-                            <a href="index.html" style="background:#f1f5f9;color:#334155;padding:0.65rem 1.25rem;border-radius:8px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;display:inline-block;">
-                                📋 Go to Registration
-                            </a>
-                        </div>
-                    `;
                     container.prepend(restrictedCard);
-                    document.getElementById('cardSwitchAdminBtn').addEventListener('click', () => {
-                        setRole('admin');
-                    });
-                } else {
-                    restrictedCard.style.display = 'block';
                 }
+                restrictedCard.innerHTML = `
+                    <div class="restricted-icon">${isDoctorPage ? '🩺' : '🔒'}</div>
+                    <h2>${isDoctorPage ? 'Select Doctor Access Mode' : 'Admin Access Restricted (Dr. Jeswin)'}</h2>
+                    <p>${isDoctorPage
+                        ? 'Enter as <strong>All Doctors (No Password)</strong> to view the patient queue, enter treatments, generate invoices, and mark completed — or unlock <strong>Dr. Jeswin</strong> with admin password.'
+                        : 'Only <strong>Dr. Jeswin (Admin Password Protected)</strong> can view Accounts &amp; Revenue details. All Doctors &amp; Staff are restricted from viewing financial reports.'}</p>
+                    <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;">
+                        ${isDoctorPage ? `
+                            <button type="button" id="cardSwitchDoctorsBtn" style="background:#0d9488;color:white;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;border:none;cursor:pointer;">
+                                🩺 All Doctors (No Password)
+                            </button>
+                        ` : ''}
+                        <button type="button" id="cardSwitchAdminBtn" style="background:#1e3a8a;color:white;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;border:none;cursor:pointer;">
+                            👑 Unlock Dr. Jeswin (Admin Password)
+                        </button>
+                        <a href="index.html" style="background:#f1f5f9;color:#334155;padding:0.65rem 1.25rem;border-radius:8px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;display:inline-block;">
+                            📋 Go to Registration
+                        </a>
+                    </div>
+                `;
+                restrictedCard.style.display = 'block';
+                const docsCardBtn = document.getElementById('cardSwitchDoctorsBtn');
+                if (docsCardBtn) docsCardBtn.addEventListener('click', () => setRole('doctor'));
+                document.getElementById('cardSwitchAdminBtn').addEventListener('click', () => setRole('admin'));
             } else {
                 if (restrictedCard) restrictedCard.style.display = 'none';
                 pageSections.forEach(el => { el.style.display = ''; });
@@ -456,7 +542,9 @@
         window.DentalPortal = {
             getRole,
             setRole,
-            isAdmin: () => getRole() === 'admin'
+            isAdmin: () => getRole() === 'admin',
+            isDoctor: () => getRole() === 'doctor',
+            canAccessDoctor
         };
     }
 
