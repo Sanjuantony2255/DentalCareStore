@@ -213,8 +213,9 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="revisit-patient-item" data-idx="${idx}">
                 <div>
                     <div style="font-weight: 700; color: #0f172a;">${C.escapeHtml(p.fullName || 'Patient')}</div>
-                    <div style="font-size: 0.8rem; color: #64748b;">
-                        ${C.escapeHtml(p.phone || 'N/A')} • ${C.escapeHtml(C.cleanDoctor(p.doctorConsulted) || 'Attending Doctor')}
+                    <div style="font-size: 0.8rem; color: #475569; margin-top: 3px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                        <span>📞 ${C.escapeHtml(p.phone || 'N/A')}</span>
+                        <span class="doc-doctor-pill" style="font-size:0.73rem; padding:2px 7px;">🩺 ${C.escapeHtml(C.cleanDoctor(p.doctorConsulted) || 'Attending Doctor')}</span>
                     </div>
                 </div>
                 <div style="display:flex; align-items:center; gap:0.5rem;">

@@ -751,6 +751,12 @@ void main() {
       expect(find.text('Arun Mathew'), findsNothing);
       expect(find.text('Completed: 1'), findsOneWidget);
       expect(storage.patients.length, 1);
+
+      // Tap Completed (1) tab -> patient moved here rather than being removed/deleted
+      await tester.ensureVisible(find.text('Completed (1)'));
+      await tester.tap(find.text('Completed (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Arun Mathew'), findsOneWidget);
     });
 
     test('StorageService supports Staff, All Doctors (without password), and Dr. Jeswin (Admin) roles', () async {

@@ -74,7 +74,6 @@ class _DoctorScreenState extends State<DoctorScreen> {
         for (final visit in patient.visits) {
           if (visit.status == 'Completed') {
             completedCount++;
-            continue; // Completed patients are removed from Doctor Queue page only
           }
           entries.add(_DoctorQueueEntry(patient: patient, visit: visit));
         }
@@ -194,8 +193,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
       SnackBar(
         content: Text(
           ok
-              ? '${entry.patient.name} marked Completed & removed from Doctor Queue.'
-              : '${entry.patient.name} marked Completed & removed from Doctor Queue (offline sync queued).',
+              ? '${entry.patient.name} moved to Completed tab & saved in Patient Directory.'
+              : '${entry.patient.name} moved to Completed tab (offline sync queued).',
         ),
         backgroundColor: AppTheme.statusSuccess,
       ),
@@ -298,7 +297,11 @@ class _DoctorScreenState extends State<DoctorScreen> {
 
     final q = _searchCtrl.text.trim().toLowerCase();
     final filtered = allEntries.where((entry) {
-      if (_statusFilter != 'All' && entry.visit.status != _statusFilter) return false;
+      if (_statusFilter == 'All') {
+        if (entry.visit.status == 'Completed') return false;
+      } else if (entry.visit.status != _statusFilter) {
+        return false;
+      }
 
       final entryYmd = _extractYmd(entry.visit.date);
       if (_dateMode == 'Today' && entryYmd != todayYmd) return false;
@@ -438,28 +441,48 @@ class _DoctorScreenState extends State<DoctorScreen> {
             child: Row(
               children: [
                 ...['All Dates', 'Today', 'Yesterday'].map((mode) {
+                  final selected = _dateMode == mode;
                   return Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
-                      label: Text(mode, style: const TextStyle(fontSize: 12)),
-                      selected: _dateMode == mode,
+                      label: Text(
+                        mode,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: selected ? Colors.white : const Color(0xFF0F172A),
+                        ),
+                      ),
+                      selected: selected,
                       onSelected: (_) => setState(() {
                         _dateMode = mode;
                         _customDate = null;
                       }),
-                      selectedColor: AppTheme.primarySubtle,
+                      backgroundColor: Colors.white,
+                      selectedColor: AppTheme.primaryTeal,
+                      checkmarkColor: Colors.white,
+                      side: BorderSide(color: selected ? AppTheme.primaryDark : const Color(0xFF94A3B8)),
                     ),
                   );
                 }),
                 ActionChip(
-                  avatar: const Icon(Icons.calendar_today, size: 15),
+                  avatar: Icon(
+                    Icons.calendar_today,
+                    size: 15,
+                    color: _dateMode == 'Custom' ? Colors.white : AppTheme.primaryDark,
+                  ),
                   label: Text(
                     _dateMode == 'Custom' && _customDate != null
                         ? DateFormat('dd MMM yyyy').format(_customDate!)
                         : 'Pick Date',
-                    style: const TextStyle(fontSize: 12),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: _dateMode == 'Custom' ? Colors.white : const Color(0xFF0F172A),
+                    ),
                   ),
-                  backgroundColor: _dateMode == 'Custom' ? AppTheme.primarySubtle : null,
+                  backgroundColor: _dateMode == 'Custom' ? AppTheme.primaryTeal : Colors.white,
+                  side: BorderSide(color: _dateMode == 'Custom' ? AppTheme.primaryDark : const Color(0xFF94A3B8)),
                   onPressed: _pickCustomDate,
                 ),
                 if (_dateMode == 'Custom')
@@ -504,16 +527,32 @@ class _DoctorScreenState extends State<DoctorScreen> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: ['All', 'Pending', 'Invoice Generated'].map((status) {
+              children: ['All', 'Pending', 'Invoice Generated', 'Completed'].map((status) {
                 final selected = _statusFilter == status;
+                final labelText = status == 'All'
+                    ? 'All Active'
+                    : (status == 'Invoice Generated' ? 'Invoiced' : (status == 'Completed' ? 'Completed ($completedCount)' : status));
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: FilterChip(
-                    label: Text(status == 'All' ? 'All Active' : (status == 'Invoice Generated' ? 'Invoiced' : status)),
+                    label: Text(
+                      labelText,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
                     selected: selected,
                     onSelected: (_) => setState(() => _statusFilter = status),
-                    selectedColor: AppTheme.primarySubtle,
-                    checkmarkColor: AppTheme.primaryDark,
+                    backgroundColor: Colors.white,
+                    selectedColor: status == 'Completed' ? const Color(0xFF16A34A) : AppTheme.primaryTeal,
+                    checkmarkColor: Colors.white,
+                    side: BorderSide(
+                      color: selected
+                          ? (status == 'Completed' ? const Color(0xFF15803D) : AppTheme.primaryDark)
+                          : const Color(0xFF94A3B8),
+                    ),
                   ),
                 );
               }).toList(),
@@ -687,9 +726,21 @@ class _DoctorScreenState extends State<DoctorScreen> {
               ],
               const SizedBox(height: 8),
               if (entry.visit.doctor.isNotEmpty || entry.patient.doctor.isNotEmpty)
-                Text(
-                  '🩺 ${entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor}',
-                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2FE),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFF7DD3FC)),
+                  ),
+                  child: Text(
+                    '🩺 ${entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor}',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF0369A1),
+                    ),
+                  ),
                 ),
               if (entry.visit.chiefComplaint.isNotEmpty) ...[
                 const SizedBox(height: 4),
@@ -737,16 +788,17 @@ class _DoctorScreenState extends State<DoctorScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
                     ),
-                  ElevatedButton.icon(
-                    onPressed: () => _markCompleted(entry),
-                    icon: const Icon(Icons.check_circle_outline, size: 16),
-                    label: const Text('Completed'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.statusSuccess,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  if (entry.visit.status != 'Completed')
+                    ElevatedButton.icon(
+                      onPressed: () => _markCompleted(entry),
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: const Text('Completed'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.statusSuccess,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ],
@@ -1240,8 +1292,19 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                 ].map((item) {
                   final selected = _selectedTreatments.contains(item);
                   return FilterChip(
-                    label: Text(item, style: const TextStyle(fontSize: 11.5)),
+                    label: Text(
+                      item,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
                     selected: selected,
+                    backgroundColor: Colors.white,
+                    selectedColor: AppTheme.primaryTeal,
+                    checkmarkColor: Colors.white,
+                    side: BorderSide(color: selected ? AppTheme.primaryDark : const Color(0xFF94A3B8)),
                     onSelected: (on) {
                       setState(() {
                         if (on) {

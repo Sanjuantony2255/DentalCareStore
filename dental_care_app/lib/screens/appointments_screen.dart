@@ -787,14 +787,30 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                                   const SizedBox(height: 2),
                                   Row(
                                     children: [
-                                      const Icon(Icons.phone, size: 11, color: Color(0xFF64748B)),
+                                      const Icon(Icons.phone, size: 11, color: Color(0xFF475569)),
                                       const SizedBox(width: 4),
                                       Text(
                                         p.phone,
-                                        style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                        style: const TextStyle(fontSize: 11, color: Color(0xFF475569), fontWeight: FontWeight.w600),
                                       ),
                                     ],
                                   ),
+                                  if (p.doctor.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFE0F2FE),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(color: const Color(0xFF7DD3FC)),
+                                      ),
+                                      child: Text(
+                                        '🩺 ${p.doctor}',
+                                        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFF0369A1)),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -1025,9 +1041,16 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
                           child: ActionChip(
-                            label: Text(t, style: TextStyle(fontSize: 11, fontWeight: isSel ? FontWeight.w700 : FontWeight.w500, color: isSel ? AppTheme.primaryDark : const Color(0xFF334155))),
-                            backgroundColor: isSel ? AppTheme.primarySubtle : const Color(0xFFF1F5F9),
-                            side: BorderSide(color: isSel ? AppTheme.primaryTeal : const Color(0xFFCBD5E1)),
+                            label: Text(
+                              t,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: isSel ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
+                            backgroundColor: isSel ? AppTheme.primaryTeal : Colors.white,
+                            side: BorderSide(color: isSel ? AppTheme.primaryDark : const Color(0xFF94A3B8)),
                             onPressed: () => setModalState(() => reasonCtrl.text = t),
                           ),
                         );

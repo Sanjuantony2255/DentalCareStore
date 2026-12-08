@@ -19,6 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pillAllCount = document.getElementById('pillAllCount');
     const pillPendingCount = document.getElementById('pillPendingCount');
     const pillInvoicedCount = document.getElementById('pillInvoicedCount');
+    const pillCompletedCount = document.getElementById('pillCompletedCount');
     const docDatePickerInput = document.getElementById('docDatePickerInput');
     const docClearDateBtn = document.getElementById('docClearDateBtn');
     const docFilterDoctorSelect = document.getElementById('docFilterDoctorSelect');
@@ -155,10 +156,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             visits.forEach((v, vIdx) => {
                 const st = normalizeVisitStatus(v);
-                if (st === 'Completed') {
-                    completedTotal++;
-                    return; // Completed visits are removed from Doctor Queue page only
-                }
+                if (st === 'Completed') completedTotal++;
                 const rawSort = v.timestamp || v.date || p.latestVisit || '';
                 const ymd = C.normalizeYmd(v.date || v.timestamp || p.latestVisit) || '';
                 items.push({
@@ -172,14 +170,14 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         });
 
-        allVisitsCount = { total: items.length + completedTotal, completed: completedTotal };
+        allVisitsCount = { total: items.length, completed: completedTotal };
 
-        const rank = { 'Pending': 0, 'Invoice Generated': 1 };
+        const rank = { 'Pending': 0, 'Invoice Generated': 1, 'Completed': 2 };
         items.sort((a, b) => {
             const dateCmp = String(b.visitDateYmd || b.sortDate).localeCompare(String(a.visitDateYmd || a.sortDate));
             if (dateCmp !== 0) return dateCmp;
-            const rA = rank[a.status] ?? 1;
-            const rB = rank[b.status] ?? 1;
+            const rA = rank[a.status] ?? 2;
+            const rB = rank[b.status] ?? 2;
             return rA - rB;
         });
         return items;
@@ -237,13 +235,15 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateCounters(items) {
         const pending = items.filter(i => i.status === 'Pending').length;
         const invoiced = items.filter(i => i.status === 'Invoice Generated').length;
-        const completed = allVisitsCount.completed || 0;
+        const completed = items.filter(i => i.status === 'Completed').length;
+        const activeTotal = pending + invoiced;
         if (pendingCountBadge) pendingCountBadge.textContent = pending;
         if (invoicedCountBadge) invoicedCountBadge.textContent = invoiced;
         if (completedCountBadge) completedCountBadge.textContent = completed;
-        if (pillAllCount) pillAllCount.textContent = items.length;
+        if (pillAllCount) pillAllCount.textContent = activeTotal;
         if (pillPendingCount) pillPendingCount.textContent = pending;
         if (pillInvoicedCount) pillInvoicedCount.textContent = invoiced;
+        if (pillCompletedCount) pillCompletedCount.textContent = completed;
     }
 
     function getStatusBadgeHtml(status) {
@@ -293,8 +293,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const yesterdayYmd = getLocalYmd(yestDate);
 
         const filtered = queueItems.filter(item => {
+            if (activeStatusFilter === 'all' && item.status === 'Completed') return false;
             if (activeStatusFilter === 'pending' && item.status !== 'Pending') return false;
             if (activeStatusFilter === 'invoiced' && item.status !== 'Invoice Generated') return false;
+            if (activeStatusFilter === 'completed' && item.status !== 'Completed') return false;
 
             if (activeDateMode === 'today' && item.visitDateYmd !== todayYmd) return false;
             if (activeDateMode === 'yesterday' && item.visitDateYmd !== yesterdayYmd) return false;
@@ -332,15 +334,16 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         if (resultsCounter) {
-            resultsCounter.textContent = `Showing ${filtered.length} active patient${filtered.length === 1 ? '' : 's'}`;
+            const labelWord = activeStatusFilter === 'completed' ? 'completed' : 'active';
+            resultsCounter.textContent = `Showing ${filtered.length} ${labelWord} patient${filtered.length === 1 ? '' : 's'}`;
         }
 
         if (filtered.length === 0) {
             container.innerHTML = `
                 <div style="text-align: center; padding: 3rem 1.5rem; background: #ffffff; border-radius: 18px; color: #64748b; border: 2px dashed #cbd5e1;">
                     <div style="font-size: 2rem; margin-bottom: 0.6rem;">🩺</div>
-                    <h3 style="font-size: 1.15rem; font-weight: 800; color: #0f172a; margin-bottom: 0.35rem;">No Active Patients Match This Filter</h3>
-                    <p style="font-size: 0.9rem; max-width: 440px; margin: 0 auto;">Completed visits move to Patient Directory &amp; Search Records. Try selecting "All Dates" or register a new patient.</p>
+                    <h3 style="font-size: 1.15rem; font-weight: 800; color: #0f172a; margin-bottom: 0.35rem;">${activeStatusFilter === 'completed' ? 'No Completed Visits Match This Filter' : 'No Active Patients Match This Filter'}</h3>
+                    <p style="font-size: 0.9rem; max-width: 440px; margin: 0 auto;">${activeStatusFilter === 'completed' ? 'Visits move here automatically once you click their Completed button.' : 'Completed visits move to the Completed tab (and Patient Directory). Try selecting "All Dates" or register a new patient.'}</p>
                 </div>
             `;
             return;
@@ -397,7 +400,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                 </div>
 
                                 <div class="patient-meta-grid">
-                                    <div><strong>Doctor:</strong> ${C.escapeHtml(doctor)}</div>
+                                    <div><span class="doc-doctor-pill">🩺 ${C.escapeHtml(doctor)}</span></div>
                                     <div><strong>Date:</strong> ${C.escapeHtml(C.formatDisplayDate(v.date || v.timestamp || p.latestVisit))}</div>
                                     ${totalAmt > 0 ? `<div><strong>Total:</strong> <span style="color:#0f766e;font-weight:800;">₹${totalAmt.toFixed(2)}</span></div>` : ''}
                                     ${invNo ? `<div><strong>Invoice:</strong> <span style="font-family:monospace;">#${C.escapeHtml(invNo)}</span></div>` : ''}
@@ -429,9 +432,11 @@ document.addEventListener('DOMContentLoaded', () => {
                                                 <span>🧾</span> Invoice
                                             </button>
                                         ` : ''}
+                                        ${item.status !== 'Completed' ? `
                                         <button type="button" class="mini-btn btn-doc-card-complete" data-idx="${idx}" style="background:#16a34a; color:white; font-weight:700; border:none; cursor:pointer; padding:5px 10px; border-radius:6px;">
                                             <span>✅</span> Completed
                                         </button>
+                                        ` : ''}
                                     </div>
                                 </div>
                             </div>
@@ -959,8 +964,8 @@ document.addEventListener('DOMContentLoaded', () => {
         renderQueueList();
 
         showToast(
-            'Completed & Moved ✅',
-            `${p.fullName || 'Patient'} removed from Doctor Queue and saved in Patient Directory${res.synced ? ' & synced' : ''}.`,
+            'Moved to Completed ✅',
+            `${p.fullName || 'Patient'} moved to the Completed tab & Patient Directory${res.synced ? ' & synced' : ''}.`,
             'success'
         );
     }

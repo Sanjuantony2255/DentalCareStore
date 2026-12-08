@@ -488,8 +488,28 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                                     style: const TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryDark),
                                   ),
                                 ),
-                                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700)),
-                                subtitle: Text('${p.opNumber} • ${p.phone} • ${p.doctor}'),
+                                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A))),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${p.opNumber} • ${p.phone}', style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                                    if (p.doctor.isNotEmpty) ...[
+                                      const SizedBox(height: 4),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFE0F2FE),
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(color: const Color(0xFF7DD3FC)),
+                                        ),
+                                        child: Text(
+                                          '🩺 ${p.doctor}',
+                                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF0369A1)),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   side: const BorderSide(color: Color(0xFFE2E8F0)),

@@ -216,15 +216,17 @@ document.addEventListener('DOMContentLoaded', () => {
         aptNameDropdown.innerHTML = matches.map(p => {
             const displayName = p.name ? p.name.replace(regex, '<mark>$1</mark>') : 'Unknown';
             const opHtml = p.opNumber ? `<span class="patient-suggest-op">${escapeHtml(p.opNumber)}</span>` : '';
+            const docHtml = p.doctor ? `<span class="doc-doctor-pill" style="font-size:0.72rem; padding:2px 6px;">🩺 ${escapeHtml(p.doctor)}</span>` : '';
             return `
                 <div class="patient-suggest-item" data-phone="${escapeHtml(p.phone)}" data-name="${escapeHtml(p.name)}">
                     <div class="patient-suggest-main">
                         <span class="patient-suggest-name">${displayName}</span>
                         <span class="patient-suggest-phone">📞 ${escapeHtml(p.phone || '-')}</span>
                     </div>
-                    <div class="patient-suggest-meta">
+                    <div class="patient-suggest-meta" style="flex-wrap:wrap; justify-content:flex-end;">
+                        ${docHtml}
                         ${opHtml}
-                        <span style="font-size:0.75rem; color:#0d9488; font-weight:600;">Select</span>
+                        <span style="font-size:0.75rem; color:#0d9488; font-weight:700;">Select</span>
                     </div>
                 </div>
             `;
@@ -264,15 +266,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const regex = new RegExp(`(${escapeRegExp(qDigits)})`, 'g');
             const displayPhone = phoneStr.replace(regex, '<mark>$1</mark>');
             const opHtml = p.opNumber ? `<span class="patient-suggest-op">${escapeHtml(p.opNumber)}</span>` : '';
+            const docHtml = p.doctor ? `<span class="doc-doctor-pill" style="font-size:0.72rem; padding:2px 6px;">🩺 ${escapeHtml(p.doctor)}</span>` : '';
             return `
                 <div class="patient-suggest-item" data-phone="${escapeHtml(p.phone)}" data-name="${escapeHtml(p.name)}">
                     <div class="patient-suggest-main">
                         <span class="patient-suggest-name">${escapeHtml(p.name || 'Patient')}</span>
                         <span class="patient-suggest-phone">📞 ${displayPhone}</span>
                     </div>
-                    <div class="patient-suggest-meta">
+                    <div class="patient-suggest-meta" style="flex-wrap:wrap; justify-content:flex-end;">
+                        ${docHtml}
                         ${opHtml}
-                        <span style="font-size:0.75rem; color:#0d9488; font-weight:600;">Select</span>
+                        <span style="font-size:0.75rem; color:#0d9488; font-weight:700;">Select</span>
                     </div>
                 </div>
             `;
