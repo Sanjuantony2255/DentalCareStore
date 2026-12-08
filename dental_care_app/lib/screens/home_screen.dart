@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/patient.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/admin_password_dialog.dart';
 import 'registration_screen.dart';
+import 'doctor_screen.dart';
 import 'appointments_screen.dart';
 import 'patients_screen.dart';
 import 'search_records_screen.dart';
@@ -31,7 +33,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onBookAppointmentFromPatient(String name, String phone) {
-    setState(() => _currentIndex = 1);
+    setState(() => _currentIndex = 2);
   }
 
   void _handleSyncGoogleSheet(BuildContext context) async {
@@ -162,7 +164,11 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildStaffAccountsRestrictedView() {
+  Widget _buildStaffRestrictedView({
+    required String title,
+    required String description,
+    String actionLabel = 'Switch to Doctor / Admin Mode',
+  }) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(28),
@@ -183,20 +189,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: const Icon(Icons.lock_rounded, size: 44, color: Color(0xFFDC2626)),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Admin Access Restricted',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                Text(
+                  title,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Only clinic administrators (Dr. Jeswin) have the right to view Accounts & Revenue analytics. Staff accounts are restricted from accessing financial data.',
+                Text(
+                  description,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
+                  style: const TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
                 ),
                 const SizedBox(height: 20),
                 ElevatedButton.icon(
                   icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
-                  label: const Text('Switch to Admin Mode'),
+                  label: Text(actionLabel),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppTheme.primaryTeal,
                     foregroundColor: Colors.white,
@@ -208,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 10),
                 TextButton(
                   onPressed: () => setState(() => _currentIndex = 0),
-                  child: const Text('Return to Registration & Patients'),
+                  child: const Text('Return to Patient Registration'),
                 ),
               ],
             ),
@@ -232,8 +238,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 : null,
             storage: widget.storage,
             initialPatient: _selectedPatientForRevisit,
-            onNavigateToAppointments: () => setState(() => _currentIndex = 1),
+            onNavigateToAppointments: () => setState(() => _currentIndex = 2),
+            onNavigateToDoctor: () => setState(() => _currentIndex = 1),
           ),
+          isAdmin
+              ? DoctorScreen(storage: widget.storage)
+              : _buildStaffRestrictedView(
+                  title: 'Doctor Access Restricted',
+                  description:
+                      'Switch to Doctor / Admin mode to view the clinical queue, enter treatment details, generate invoices, and mark visits as completed.',
+                ),
           AppointmentsScreen(storage: widget.storage),
           PatientsScreen(
             storage: widget.storage,
@@ -245,7 +259,13 @@ class _HomeScreenState extends State<HomeScreen> {
             onBookAppointment: _onBookAppointmentFromPatient,
             onSelectPatientForRevisit: _onRevisitPatient,
           ),
-          isAdmin ? AccountsScreen(storage: widget.storage) : _buildStaffAccountsRestrictedView(),
+          isAdmin
+              ? AccountsScreen(storage: widget.storage)
+              : _buildStaffRestrictedView(
+                  title: 'Admin Access Restricted',
+                  description:
+                      'Only clinic administrators (Dr. Jeswin) have the right to view Accounts & Revenue analytics. Staff accounts are restricted from accessing financial data.',
+                ),
         ];
 
         return Scaffold(
@@ -302,7 +322,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       Text(isAdmin ? '👑' : '👤', style: const TextStyle(fontSize: 12)),
                       const SizedBox(width: 4),
                       Text(
-                        isAdmin ? 'Admin (Dr. Jeswin)' : 'Staff',
+                        isAdmin ? 'Doctor / Admin' : 'Staff',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -418,7 +438,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                   alignment: Alignment.center,
                                   child: Text(
-                                    '👑 Admin (Dr. Jeswin)',
+                                    '👑 Doctor / Admin',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w800,
@@ -464,12 +484,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListView(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     children: [
-                      _drawerItem(0, Icons.assignment_outlined, 'Registration & Billing'),
-                      _drawerItem(1, Icons.calendar_month_outlined, 'Appointments & Calendar'),
-                      _drawerItem(2, Icons.people_alt_outlined, 'Patients Directory'),
-                      _drawerItem(3, Icons.search_outlined, 'Search Records & Invoices'),
+                      _drawerItem(0, Icons.assignment_outlined, 'Registration & Revisit (Staff)'),
                       _drawerItem(
-                        4,
+                        1,
+                        isAdmin ? Icons.medical_services_outlined : Icons.lock_outline,
+                        isAdmin ? 'Doctor Treatments & Billing' : 'Doctor Treatments 🔒',
+                      ),
+                      _drawerItem(2, Icons.calendar_month_outlined, 'Appointments & Calendar'),
+                      _drawerItem(3, Icons.people_alt_outlined, 'Patients Directory'),
+                      _drawerItem(4, Icons.search_outlined, 'Search Records & Invoices'),
+                      _drawerItem(
+                        5,
                         isAdmin ? Icons.bar_chart_outlined : Icons.lock_outline,
                         isAdmin ? 'Accounts & Revenue' : 'Accounts & Revenue (Admin 🔒)',
                       ),
@@ -491,6 +516,49 @@ class _HomeScreenState extends State<HomeScreen> {
                           _handleSyncGoogleSheet(context);
                         },
                       ),
+                      if (isAdmin)
+                        ListTile(
+                          leading: const Icon(Icons.delete_forever_rounded, color: Color(0xFFDC2626)),
+                          title: const Text(
+                            'Force Delete All Sheet Data',
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
+                          ),
+                          subtitle: const Text(
+                            'Admin only • Requires password',
+                            style: TextStyle(fontSize: 10, color: Color(0xFF991B1B)),
+                          ),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                          onTap: () async {
+                            Navigator.pop(context);
+                            final confirmedPwd = await promptAdminPasswordValue(
+                              context,
+                              title: 'Confirm Force Delete All',
+                              subtitle: 'This will permanently delete ALL Patients, Visits, Invoices (and all details in them), and Appointments data from Google Sheets, Google Drive, and this device. Enter Admin Password to confirm:',
+                              confirmLabel: 'Delete All Data',
+                              confirmColor: const Color(0xFFDC2626),
+                            );
+                            if (confirmedPwd == null || !context.mounted) return;
+                            final res = await ApiService.forceDeleteAllOnline(confirmedPwd);
+                            if (!context.mounted) return;
+                            if (res['status'] == 'success') {
+                              await widget.storage.clearAllDataLocally();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? 'All sheet data deleted.'),
+                                  backgroundColor: AppTheme.primaryTeal,
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? 'Force Delete All failed.'),
+                                  backgroundColor: const Color(0xFFDC2626),
+                                ),
+                              );
+                            }
+                          },
+                        ),
                     ],
                   ),
                 ),
@@ -578,6 +646,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 icon: Icon(Icons.assignment_outlined),
                 selectedIcon: Icon(Icons.assignment, color: AppTheme.primaryDark),
                 label: 'Register',
+              ),
+              NavigationDestination(
+                icon: Icon(isAdmin ? Icons.medical_services_outlined : Icons.lock_outline),
+                selectedIcon: Icon(isAdmin ? Icons.medical_services : Icons.lock, color: AppTheme.primaryDark),
+                label: isAdmin ? 'Doctor' : 'Doctor 🔒',
               ),
               const NavigationDestination(
                 icon: Icon(Icons.calendar_month_outlined),

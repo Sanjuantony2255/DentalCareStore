@@ -50,6 +50,10 @@
                     <span class="nav-icon">📋</span>
                     <span>Registration & Revisit</span>
                 </a>
+                <a href="doctor.html" class="sidebar-link" data-tooltip="Doctor Treatments & Billing">
+                    <span class="nav-icon">🩺</span>
+                    <span>Doctor Treatments</span>
+                </a>
                 <a href="appointments.html" class="sidebar-link" data-tooltip="Appointments & Calendar">
                     <span class="nav-icon">📅</span>
                     <span>Appointments & Calendar</span>
@@ -80,6 +84,7 @@
                         <div class="doc-phone"><a href="tel:9072467117" style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a></div>
                         <div class="doc-email">manjalymdc@gmail.com</div>
                     </div>
+                </div>
                 <div class="sidebar-brand-credit">
                     <div class="credit-clinic-name">Manjaly Multi Speciality Dental Care</div>
                     <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer" class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed with ❤️ by <strong>Sanju Antony</strong></a>
@@ -115,7 +120,7 @@
                 <div class="clinic-brand-headings">
                     <span class="clinic-pill-badge">Manjaly Multi Speciality Dental Care</span>
                     <h1>Patient Registration and Revisit</h1>
-                    <p>Register patient details, record revisit consultations & billing</p>
+                    <p>Staff intake: register patient details or revisit info &amp; send to Doctor for treatment</p>
                 </div>
             </div>
         </header>
@@ -127,17 +132,17 @@
                     <div class="success-banner-header">
                         <div class="success-check-circle">✓</div>
                         <div>
-                            <h3 id="successBannerTitle">Patient Registered Successfully!</h3>
-                            <p id="successBannerSubtitle">Patient record, clinical consultation, and invoice safely recorded in Google Sheet & Google Drive.</p>
+                            <h3 id="successBannerTitle">Patient Details Saved!</h3>
+                            <p id="successBannerSubtitle">Patient details saved &amp; queued for the Doctor to enter treatment details and generate the invoice.</p>
                         </div>
                     </div>
                     <div class="success-details-chips" id="successDetailsChips">
                         <!-- Populated by script.js -->
                     </div>
                     <div class="success-actions-row">
-                        <button type="button" class="success-btn primary" id="bannerViewInvoiceBtn">
-                            <span>🧾</span> View & Print Invoice
-                        </button>
+                        <a href="doctor.html" class="success-btn primary" id="bannerDoctorQueueBtn">
+                            <span>🩺</span> Open Doctor Treatment List
+                        </a>
                         <a href="appointments.html" class="success-btn secondary">
                             <span>📅</span> Book Appointment
                         </a>
@@ -149,6 +154,26 @@
             </div>
 
             <form id="patientForm" class="patient-form">
+
+                <!-- Mode Toggle: New Patient vs Revisit (Mirrors Flutter App) -->
+                <div class="reg-mode-toggle" id="regModeToggle">
+                    <button type="button" class="reg-mode-btn active" data-mode="new" id="modeNewPatientBtn">
+                        <span>➕</span> New Patient
+                    </button>
+                    <button type="button" class="reg-mode-btn" data-mode="revisit" id="modeRevisitBtn">
+                        <span>🔄</span> Revisit Consultation
+                    </button>
+                </div>
+
+                <!-- Returning Patient Picker Bar (Shown in Revisit Mode) -->
+                <div class="revisit-picker-bar" id="revisitPickerBar" style="display: none;">
+                    <div style="font-size: 0.88rem; color: #0f766e; font-weight: 600;">
+                        <span>🔍</span> Quickly pick an existing patient to auto-fill Name, Phone & OP Number
+                    </div>
+                    <button type="button" class="btn-open-revisit-picker" id="openRevisitPickerBtn">
+                        <span>👥</span> Search &amp; Select Returning Patient
+                    </button>
+                </div>
                 
                 <!-- Section 1: Personal Information -->
                 <div class="form-section">
@@ -174,6 +199,17 @@
                             <input type="tel" id="phone" name="phone" required placeholder=" ">
                             <label for="phone">Phone Number</label>
                         </div>
+                        <div class="input-group full-width check-patient-row">
+                            <div class="check-patient-bar">
+                                <button type="button" id="checkPatientBtn" class="check-patient-btn" title="Check if this patient is an existing patient or not">
+                                    <span class="btn-icon">🔍</span>
+                                    <span class="btn-text">Check the Patient</span>
+                                    <div class="loader loader-small" id="checkPatientLoader" style="display: none;"></div>
+                                </button>
+                                <span class="check-patient-hint">Check if this patient is an existing patient or not &amp; auto-fill OP Number, Age &amp; Address</span>
+                            </div>
+                            <div id="checkPatientStatus" class="check-patient-status" style="display: none;"></div>
+                        </div>
                         <div class="input-group">
                             <input type="text" id="address" name="address" placeholder=" ">
                             <label for="address">Address of Patient</label>
@@ -183,8 +219,21 @@
                             <label for="age">Age (Years)</label>
                         </div>
                         <div class="input-group">
-                            <input type="text" id="opNumber" name="opNumber" placeholder=" " autocomplete="off">
-                            <label for="opNumber">OP Number</label>
+                            <div style="position: relative;">
+                                <input type="text" id="opNumber" name="opNumber" placeholder=" " autocomplete="off">
+                                <label for="opNumber" id="opNumberLabel">OP Number (Optional / Auto)</label>
+                            </div>
+                            <div id="manualOpRow" style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                <label style="position: static; transform: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: #0f766e; cursor: pointer; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 6px; padding: 3px 8px;">
+                                    <input type="checkbox" id="manualOpToggle" style="width: auto; margin: 0; accent-color: #0d9488;">
+                                    <span>✏️ Enter OP Number manually</span>
+                                </label>
+                                <span id="manualOpHint" style="font-size: 0.74rem; color: #64748b;">Unlocked — enter OP Number or leave blank to auto-assign</span>
+                            </div>
+                            <div id="opLockBadge" style="display: none; margin-top: 6px; align-items: center; gap: 6px; font-size: 0.76rem; font-weight: 600; color: #0f766e;">
+                                <span>🔒</span>
+                                <span id="opLockBadgeText">Fixed OP Number (locked on Revisit page)</span>
+                            </div>
                         </div>
                         <div class="input-group">
                             <input type="date" id="registrationDate" name="registrationDate" required>
@@ -202,9 +251,9 @@
                     </div>
                 </div>
 
-                <!-- Section 2: Clinical & Visit History -->
+                <!-- Section 2: Clinical & Intake Information -->
                 <div class="form-section">
-                    <h2><span class="icon">📋</span> Disease & Visit History</h2>
+                    <h2><span class="icon">📋</span> Medical &amp; Intake Details</h2>
                     
                     <div class="input-grid">
                         <div class="input-group full-width">
@@ -233,94 +282,8 @@
                         </div>
                         <div class="input-group full-width" id="chiefComplaintGroup">
                             <input type="text" id="chiefComplaint" name="chiefComplaint" placeholder=" ">
-                            <label for="chiefComplaint">Chief Complaint</label>
+                            <label for="chiefComplaint">Chief Complaint / Reason for Visit</label>
                         </div>
-                        <div class="input-group full-width" id="treatmentSelectGroup">
-                            <!-- Quick Treatment Chips (like the app) -->
-                            <div class="quick-treatments-bar" id="regQuickTreatments">
-                                <button type="button" class="treatment-chip" data-treatment="CONSULTATION">CONSULTATION</button>
-                                <button type="button" class="treatment-chip" data-treatment="SCALING">SCALING</button>
-                                <button type="button" class="treatment-chip" data-treatment="RCT">RCT</button>
-                                <button type="button" class="treatment-chip" data-treatment="COMPOSITE">COMPOSITE</button>
-                                <button type="button" class="treatment-chip" data-treatment="CROWN PFM">CROWN PFM</button>
-                                <button type="button" class="treatment-chip" data-treatment="POST & CORE">POST & CORE</button>
-                                <button type="button" class="treatment-chip" data-treatment="NORMAL EXTRACTION">NORMAL EXTRACTION</button>
-                                <button type="button" class="treatment-chip" data-treatment="CLEAR ALIGNERS">CLEAR ALIGNERS</button>
-                                <button type="button" class="treatment-chip" data-treatment="SELECT ANY OPTION / OTHER">OTHER / ANY OPTION</button>
-                            </div>
-                            <div class="treatment-suggest-wrap">
-                                <input type="text" id="treatmentInput" name="treatment" placeholder=" " autocomplete="off" list="treatmentsDatalist">
-                                <label for="treatmentInput" class="active-label">Treatment (Select any option or type to search all 62 treatments)</label>
-                                <div id="regTreatmentDropdown" class="treatment-suggest-dropdown" style="display: none;"></div>
-                            </div>
-                            <!-- Hidden inputs for backward compatibility -->
-                            <input type="hidden" id="treatmentSelect" name="treatmentSelect" value="">
-                            <input type="hidden" id="customTreatment" name="customTreatment" value="">
-                        </div>
-                        <datalist id="treatmentsDatalist">
-                            <option value="SELECT ANY OPTION / OTHER">
-                            <option value="GENERAL CONSULTATION / CHECKUP">
-                            <option value="OTHER / ANY TREATMENT">
-                            <option value="POST & CORE">
-                            <option value="CROWN METAL">
-                            <option value="CROWN PFM">
-                            <option value="CROWN PFZ">
-                            <option value="EMAX CROWN, VENEER, INLAY">
-                            <option value="CROWN REMOVAL">
-                            <option value="ACRYLIC PARTIAL DENTURE">
-                            <option value="FLEXIBLE PARTIAL DENTURE">
-                            <option value="COMPLETE DENTURE">
-                            <option value="FLEXIBLE">
-                            <option value="BPS">
-                            <option value="SS CROWNS">
-                            <option value="SCALING">
-                            <option value="GINGIVECTOMY">
-                            <option value="SUBGINGIVAL SCALING/ CURETTAGE">
-                            <option value="GRAFT">
-                            <option value="DEPIGMENTATION">
-                            <option value="PERIODONTAL FLAP">
-                            <option value="SPLINTING">
-                            <option value="LASER">
-                            <option value="PULPOTOMY/ PULPECTOMY">
-                            <option value="PIT & FISSURE SEALANTS">
-                            <option value="FLUORIDE APPPLICATIONS">
-                            <option value="SPACE MAINTAINERS">
-                            <option value="PREFORMED ZIRCONIA">
-                            <option value="BLEACHING">
-                            <option value="DENTAL IMPLANTS">
-                            <option value="REGISTRATION">
-                            <option value="CONSULTATION">
-                            <option value="SPECIALIST CONSULTATION">
-                            <option value="DENTAL RADIOGRAPHS">
-                            <option value="GLASS IONOMER">
-                            <option value="AMALGAM">
-                            <option value="COMPOSITE">
-                            <option value="RCT">
-                            <option value="RE RCT">
-                            <option value="MICROSCOPE RCT">
-                            <option value="APICECTOMY">
-                            <option value="MTA">
-                            <option value="DECIDUOUS TOOTH EXTRACTION">
-                            <option value="NORMAL EXTRACTION">
-                            <option value="DIFFICULT EXTRACTION">
-                            <option value="3RD MOLAR">
-                            <option value="CANINE IMPACTION">
-                            <option value="INCISION AND DRAINAGE">
-                            <option value="VESTIBULOPLASTY">
-                            <option value="ALVEOLOPLASTY">
-                            <option value="OPERCULECTOMY">
-                            <option value="FIXED ORTHODONTICS PREADJUSTED">
-                            <option value="FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED">
-                            <option value="FIXED- SELF LIGATING">
-                            <option value="HAWLEYS APPLIANCE- ACTIVE">
-                            <option value="RETENTION APPLIANCE- PASSIVE">
-                            <option value="FIXED LINGUAL RETAINERS">
-                            <option value="VACCUFORM RETAINERS-">
-                            <option value="ORAL SCREEN">
-                            <option value="MYO FUNCTIONAL FIXED">
-                            <option value="MYOFUNCTIONAL REMOVABLE">
-                            <option value="CLEAR ALIGNERS">
-                        </datalist>
                         <div class="input-group">
                             <input type="date" id="lastVisitDate" name="lastVisitDate" placeholder=" ">
                             <label for="lastVisitDate" class="active-label">Date of Last Clinic Visit</label>
@@ -351,165 +314,16 @@
                             <label for="doctorConsulted">Type Doctor Name Manually</label>
                         </div>
                     </div>
-                </div>
 
-                <!-- Section 3: Billing & Charges -->
-                <div class="form-section">
-                    <h2><span class="icon">💳</span> Billing & Charges (Consultation, Treatment & Custom Charges)</h2>
-                    
-                    <!-- Charge dropdown: only contains treatment names; charge is in another option -->
-                    <div class="charge-select-row" style="margin-bottom: 1.1rem; display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
-                        <div style="flex: 1; min-width: 260px;">
-                            <label for="chargeOptionSelect" style="display: block; font-size: 0.8rem; font-weight: 700; color: #334155; margin-bottom: 5px;">
-                                🦷 Treatment / Procedure (Charge Dropdown):
-                            </label>
-                            <select id="chargeOptionSelect" style="width: 100%; padding: 0.6rem 0.85rem; border-radius: 8px; border: 1.5px solid #cbd5e1; font-size: 0.9rem; background: #fff;">
-                                <option value="" selected>-- Select Treatment Name --</option>
-                                <option value="POST & CORE">POST & CORE</option>
-                                <option value="CROWN METAL">CROWN METAL</option>
-                                <option value="CROWN PFM">CROWN PFM</option>
-                                <option value="CROWN PFZ">CROWN PFZ</option>
-                                <option value="EMAX CROWN, VENEER, INLAY">EMAX CROWN, VENEER, INLAY</option>
-                                <option value="CROWN REMOVAL">CROWN REMOVAL</option>
-                                <option value="ACRYLIC PARTIAL DENTURE">ACRYLIC PARTIAL DENTURE</option>
-                                <option value="FLEXIBLE PARTIAL DENTURE">FLEXIBLE PARTIAL DENTURE</option>
-                                <option value="COMPLETE DENTURE">COMPLETE DENTURE</option>
-                                <option value="FLEXIBLE">FLEXIBLE</option>
-                                <option value="BPS">BPS</option>
-                                <option value="SS CROWNS">SS CROWNS</option>
-                                <option value="SCALING">SCALING</option>
-                                <option value="GINGIVECTOMY">GINGIVECTOMY</option>
-                                <option value="SUBGINGIVAL SCALING/ CURETTAGE">SUBGINGIVAL SCALING/ CURETTAGE</option>
-                                <option value="GRAFT">GRAFT</option>
-                                <option value="DEPIGMENTATION">DEPIGMENTATION</option>
-                                <option value="PERIODONTAL FLAP">PERIODONTAL FLAP</option>
-                                <option value="SPLINTING">SPLINTING</option>
-                                <option value="LASER">LASER</option>
-                                <option value="PULPOTOMY/ PULPECTOMY">PULPOTOMY/ PULPECTOMY</option>
-                                <option value="PIT & FISSURE SEALANTS">PIT & FISSURE SEALANTS</option>
-                                <option value="FLUORIDE APPPLICATIONS">FLUORIDE APPPLICATIONS</option>
-                                <option value="SPACE MAINTAINERS">SPACE MAINTAINERS</option>
-                                <option value="PREFORMED ZIRCONIA">PREFORMED ZIRCONIA</option>
-                                <option value="BLEACHING">BLEACHING</option>
-                                <option value="DENTAL IMPLANTS">DENTAL IMPLANTS</option>
-                                <option value="REGISTRATION">REGISTRATION</option>
-                                <option value="CONSULTATION">CONSULTATION</option>
-                                <option value="SPECIALIST CONSULTATION">SPECIALIST CONSULTATION</option>
-                                <option value="DENTAL RADIOGRAPHS">DENTAL RADIOGRAPHS</option>
-                                <option value="GLASS IONOMER">GLASS IONOMER</option>
-                                <option value="AMALGAM">AMALGAM</option>
-                                <option value="COMPOSITE">COMPOSITE</option>
-                                <option value="RCT">RCT</option>
-                                <option value="RE RCT">RE RCT</option>
-                                <option value="MICROSCOPE RCT">MICROSCOPE RCT</option>
-                                <option value="APICECTOMY">APICECTOMY</option>
-                                <option value="MTA">MTA</option>
-                                <option value="DECIDUOUS TOOTH EXTRACTION">DECIDUOUS TOOTH EXTRACTION</option>
-                                <option value="NORMAL EXTRACTION">NORMAL EXTRACTION</option>
-                                <option value="DIFFICULT EXTRACTION">DIFFICULT EXTRACTION</option>
-                                <option value="3RD MOLAR">3RD MOLAR</option>
-                                <option value="CANINE IMPACTION">CANINE IMPACTION</option>
-                                <option value="INCISION AND DRAINAGE">INCISION AND DRAINAGE</option>
-                                <option value="VESTIBULOPLASTY">VESTIBULOPLASTY</option>
-                                <option value="ALVEOLOPLASTY">ALVEOLOPLASTY</option>
-                                <option value="OPERCULECTOMY">OPERCULECTOMY</option>
-                                <option value="FIXED ORTHODONTICS PREADJUSTED">FIXED ORTHODONTICS PREADJUSTED</option>
-                                <option value="FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED">FIXED ORTHODONTICS PREADJUSTED- TOOTH COLORED</option>
-                                <option value="FIXED- SELF LIGATING">FIXED- SELF LIGATING</option>
-                                <option value="HAWLEYS APPLIANCE- ACTIVE">HAWLEYS APPLIANCE- ACTIVE</option>
-                                <option value="RETENTION APPLIANCE- PASSIVE">RETENTION APPLIANCE- PASSIVE</option>
-                                <option value="FIXED LINGUAL RETAINERS">FIXED LINGUAL RETAINERS</option>
-                                <option value="VACCUFORM RETAINERS-">VACCUFORM RETAINERS-</option>
-                                <option value="ORAL SCREEN">ORAL SCREEN</option>
-                                <option value="MYO FUNCTIONAL FIXED">MYOFUNCTIONAL FIXED</option>
-                                <option value="MYOFUNCTIONAL REMOVABLE">MYOFUNCTIONAL REMOVABLE</option>
-                                <option value="CLEAR ALIGNERS">CLEAR ALIGNERS</option>
-                            </select>
-                        </div>
-                        <button type="button" id="applyChargeOptionBtn" class="preset-chip" style="padding: 0.6rem 1.1rem; background: var(--primary-teal); color: white; border: none; font-weight: 700; border-radius: 8px; cursor: pointer;">
-                            + Select Treatment
-                        </button>
-                    </div>
-
-                    <div class="charge-presets-row" style="margin-bottom: 1.2rem;">
-                        <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center;">Quick Add:</span>
-                        <button type="button" class="preset-chip" data-type="consultation" data-amt="300">+ ₹300 Consultation</button>
-                        <button type="button" class="preset-chip" data-type="consultation" data-amt="500">+ ₹500 Specialist</button>
-                        <button type="button" class="preset-chip" data-type="xray" data-amt="250">+ ₹250 X-Ray</button>
-                        <button type="button" class="preset-chip" data-type="pharmacy" data-amt="200">+ ₹200 Pharmacy</button>
-                        <button type="button" class="preset-chip" data-action="clear" style="color: #ef4444; border-color: #fca5a5;">Reset Charges</button>
-                    </div>
-
-                    <div class="input-grid">
-                        <div class="input-group">
-                            <input type="number" id="consultationCharge" name="consultationCharge" min="0" step="any" placeholder=" ">
-                            <label for="consultationCharge">Consultation Charge (₹)</label>
-                        </div>
-                        <div class="input-group">
-                            <input type="number" id="treatmentCharge" name="treatmentCharge" min="0" step="any" placeholder=" ">
-                            <label for="treatmentCharge" id="treatmentChargeLabel">Treatment / Procedure Charge (₹)</label>
-                        </div>
-                        <div class="input-group">
-                            <input type="number" id="xrayCharge" name="xrayCharge" min="0" step="any" placeholder=" ">
-                            <label for="xrayCharge">X-Ray Charge (₹)</label>
-                        </div>
-                        <div class="input-group">
-                            <input type="number" id="pharmacyCharge" name="pharmacyCharge" min="0" step="any" placeholder=" ">
-                            <label for="pharmacyCharge">Pharmacy / Medicines Charge (₹)</label>
-                        </div>
-                        <div class="input-group full-width">
-                            <select id="paymentMode" name="paymentMode">
-                                <option value="Cash" selected>Cash</option>
-                                <option value="UPI / Online">UPI / Online</option>
-                                <option value="Card">Card</option>
-                                <option value="Pending">Payment Pending</option>
-                            </select>
-                            <label for="paymentMode" class="active-label">Payment Mode</label>
-                        </div>
-                    </div>
-
-                    <!-- Custom / Additional Manual Charges Block -->
-                    <div class="custom-charges-block" style="margin-top: 1.2rem; background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 14px;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
-                            <span style="font-size: 0.85rem; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 6px;">
-                                <span>➕</span> Custom / Additional Charges (Add Manually like Treatment):
-                            </span>
-                            <button type="button" id="addCustomChargeBtn" class="preset-chip" style="background: #0d9488; color: #fff; font-size: 0.8rem; font-weight: 700; padding: 6px 14px; border: none; border-radius: 8px;">
-                                + Add Custom Charge Item
-                            </button>
-                        </div>
-                        <div id="customChargesList" class="custom-charges-list">
-                            <!-- Dynamic custom charge rows will be appended here -->
-                        </div>
-                        <datalist id="customChargePresetsList">
-                            <option value="Scaling & Polishing">
-                            <option value="Root Canal Treatment (RCT)">
-                            <option value="Tooth Extraction">
-                            <option value="Composite Restoration / Filling">
-                            <option value="Crown PFM / Ceramic">
-                            <option value="Flexible Denture">
-                            <option value="Dental Radiograph / RVG">
-                            <option value="Specialist Procedure Fee">
-                            <option value="Lab & Fabricating Charges">
-                            <option value="Suture Removal & Dressing">
-                            <option value="Local Anesthesia Kit">
-                        </datalist>
-                    </div>
-
-                    <div class="input-grid" style="margin-top: 1.2rem;">
-                        <div class="input-group full-width">
-                            <div class="total-summary-banner">
-                                <span class="total-label">Total Amount Due</span>
-                                <span class="total-amount-val" id="displayTotal">0.00</span>
-                            </div>
-                            <input type="hidden" id="totalAmount" name="totalAmount" value="0">
-                        </div>
+                    <div style="margin-top: 1rem; padding: 0.85rem 1rem; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; font-size: 0.85rem; color: #0f766e; display: flex; align-items: center; gap: 0.6rem;">
+                        <span style="font-size: 1.15rem;">🩺</span>
+                        <span><strong>Staff Intake Step:</strong> Save patient details here. The <strong>Doctor</strong> will enter treatment details, billing charges, generate the invoice, and mark the visit completed on the <strong>Doctor Treatments</strong> page.</span>
                     </div>
                 </div>
 
                 <div class="form-actions">
                     <button type="submit" class="submit-btn" id="submitBtn">
-                        <span class="btn-text">Submit Registration / Revisit</span>
+                        <span class="btn-text">Save Patient Details</span>
                         <div class="loader" id="btnLoader" style="display: none;"></div>
                     </button>
                 </div>
@@ -548,12 +362,15 @@
                     <!-- Metadata Header -->
                     <div class="ref-inv-meta-row">
                         <div class="ref-inv-meta-left">
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">INV-20261013-0000</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
                             <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
                             <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
                         </div>
                         <div class="ref-inv-meta-right">
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">Date: 2026-10-13</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDoctor">-</span></div>
                         </div>
                     </div>
 
@@ -581,6 +398,14 @@
                             <tr class="ref-inv-net-row">
                                 <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
                             </tr>
                         </tfoot>
                     </table>
@@ -628,10 +453,28 @@
         </div>
     </div>
 
+    <!-- Returning Patient Picker Modal (Revisit Mode) -->
+    <div id="revisitPickerModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 560px;">
+            <div class="modal-header-bar">
+                <h3><span>👥</span> Select Returning Patient</h3>
+                <button type="button" class="btn-close-modal" id="closeRevisitPickerBtn">&times;</button>
+            </div>
+            <div style="padding: 1.25rem 1.5rem;">
+                <input type="text" id="revisitPickerSearchInput" placeholder="Search by Name, Phone, or OP Number..." autocomplete="off"
+                    style="width: 100%; padding: 0.7rem 1rem; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 0.95rem; margin-bottom: 1rem; box-sizing: border-box;">
+                <div id="revisitPickerList" style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 52vh; overflow-y: auto;">
+                    <div style="text-align: center; padding: 1.5rem; color: #64748b;">Loading patients...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast Notification Container -->
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="assets/img/invoice-assets.js"></script>
+    <script src="clinic-core.js"></script>
     <script src="sidebar.js"></script>
     <script src="script.js"></script>
 </body>

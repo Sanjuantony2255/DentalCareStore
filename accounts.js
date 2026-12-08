@@ -1,39 +1,18 @@
+/**
+ * Manjaly Multi Speciality Dental Care
+ * Accounts & Revenue Dashboard Controller (Mirrors Flutter AccountsScreen)
+ */
 document.addEventListener('DOMContentLoaded', () => {
-    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyC1zFwfNFa8w-wLJGdEE9ladkNL2rZk-gIfx68CX76upxyQrI1Lar8Tb6BGEvLX4q0/exec';
+    const C = window.ClinicCore;
 
-    // Sidebar Mobile Drawer Elements
-    const sidebarToggleBtn = document.getElementById('sidebarToggleBtn');
-    const sidebarCloseBtn = document.getElementById('sidebarCloseBtn');
-    const appSidebar = document.getElementById('appSidebar');
-    const sidebarOverlay = document.getElementById('sidebarOverlay');
-
-    if (sidebarToggleBtn && appSidebar) {
-        sidebarToggleBtn.addEventListener('click', () => {
-            appSidebar.classList.add('open');
-            if (sidebarOverlay) sidebarOverlay.classList.add('active');
-        });
-    }
-    if (sidebarCloseBtn && appSidebar) {
-        sidebarCloseBtn.addEventListener('click', () => {
-            appSidebar.classList.remove('open');
-            if (sidebarOverlay) sidebarOverlay.classList.remove('active');
-        });
-    }
-    if (sidebarOverlay && appSidebar) {
-        sidebarOverlay.addEventListener('click', () => {
-            appSidebar.classList.remove('open');
-            sidebarOverlay.classList.remove('active');
-        });
-    }
-
-    // UI Elements
     const accountsLoader = document.getElementById('accountsLoader');
     const accountsMessage = document.getElementById('accountsMessage');
     const refreshAccountsBtn = document.getElementById('refreshAccountsBtn');
     const periodFilterGroup = document.getElementById('periodFilterGroup');
     const activeCategoryPeriodLabel = document.getElementById('activeCategoryPeriodLabel');
+    const toastContainer = document.getElementById('toastContainer');
 
-    // 4 Core Stat Cards
+    // Core Stat Cards
     const dailyTotalDisplay = document.getElementById('dailyTotalDisplay');
     const dailyVisitsCount = document.getElementById('dailyVisitsCount');
     const weeklyTotalDisplay = document.getElementById('weeklyTotalDisplay');
@@ -81,22 +60,87 @@ document.addEventListener('DOMContentLoaded', () => {
     const printReportBtn = document.getElementById('printReportBtn');
     const exportCsvBtn = document.getElementById('exportCsvBtn');
 
-    // State Variables
-    let currentAccountsData = null;
-    let currentSelectedPeriod = 'all'; // 'all', 'today', 'week', 'month'
-    let allLedgerTransactions = [];
+    // Invoice Modal
+    const invoiceModalOverlay = document.getElementById('invoiceModalOverlay');
+    const closeInvoiceModalBtn = document.getElementById('closeInvoiceModalBtn');
+    const doneInvoiceBtn = document.getElementById('doneInvoiceBtn');
+    const printInvoiceBtn = document.getElementById('printInvoiceBtn');
+    const downloadInvoiceBtn = document.getElementById('downloadInvoiceBtn');
+    const shareWhatsappBtn = document.getElementById('shareWhatsappBtn');
+    const invoicePaper = document.getElementById('invoicePaper');
+    const toggleBwModeBtn = document.getElementById('toggleBwModeBtn');
 
-    // Initialize month label
+    let currentAccountsData = null;
+    let currentSelectedPeriod = 'all';
+    let allLedgerTransactions = [];
+    let currentOpenedInvoice = null;
+
     const now = new Date();
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    if (monthNameLabel) {
-        monthNameLabel.textContent = `${monthNames[now.getMonth()]} ${now.getFullYear()}`;
+    if (monthNameLabel) monthNameLabel.textContent = `${monthNames[now.getMonth()]} ${now.getFullYear()}`;
+
+    function showToast(title, message, type = 'success') {
+        if (!toastContainer) return;
+        const toast = document.createElement('div');
+        toast.className = `toast-item ${type}`;
+        toast.innerHTML = `
+            <div class="toast-icon">✓</div>
+            <div class="toast-body">
+                <div class="toast-title">${C.escapeHtml(title)}</div>
+                <div class="toast-msg">${C.escapeHtml(message)}</div>
+            </div>
+            <button type="button" class="toast-close-btn">&times;</button>
+            <div class="toast-progress"></div>
+        `;
+        toastContainer.appendChild(toast);
+        const closeBtn = toast.querySelector('.toast-close-btn');
+        const dismiss = () => { toast.classList.add('closing'); setTimeout(() => toast.remove(), 250); };
+        if (closeBtn) closeBtn.addEventListener('click', dismiss);
+        setTimeout(dismiss, 3500);
     }
 
-    // Period buttons listener
+    function openInvoiceModal(inv) {
+        currentOpenedInvoice = C.renderInvoiceModalContent(inv, document);
+        if (invoiceModalOverlay) invoiceModalOverlay.classList.add('active');
+    }
+    function closeInvoiceModal() {
+        if (invoiceModalOverlay) invoiceModalOverlay.classList.remove('active');
+    }
+    if (closeInvoiceModalBtn) closeInvoiceModalBtn.addEventListener('click', closeInvoiceModal);
+    if (doneInvoiceBtn) doneInvoiceBtn.addEventListener('click', closeInvoiceModal);
+    if (invoiceModalOverlay) {
+        invoiceModalOverlay.addEventListener('click', (e) => {
+            if (e.target === invoiceModalOverlay) closeInvoiceModal();
+        });
+    }
+    if (toggleBwModeBtn && invoicePaper) {
+        toggleBwModeBtn.addEventListener('click', () => {
+            invoicePaper.classList.toggle('bw-mode');
+            toggleBwModeBtn.classList.toggle('active');
+            toggleBwModeBtn.innerHTML = invoicePaper.classList.contains('bw-mode') ? '<span>🌈</span> Color Mode' : '<span>🌓</span> B&amp;W Mode';
+        });
+    }
+    if (printInvoiceBtn) {
+        printInvoiceBtn.addEventListener('click', () => {
+            if (currentOpenedInvoice) C.printInvoice(currentOpenedInvoice, { bwMode: invoicePaper && invoicePaper.classList.contains('bw-mode') });
+        });
+    }
+    if (downloadInvoiceBtn) {
+        downloadInvoiceBtn.addEventListener('click', () => {
+            if (!currentOpenedInvoice) return;
+            C.downloadInvoice(currentOpenedInvoice, { bwMode: invoicePaper && invoicePaper.classList.contains('bw-mode') });
+            showToast('Invoice Downloaded', `Saved Invoice ${C.cleanBillNo(currentOpenedInvoice.invoiceNo)}`, 'success');
+        });
+    }
+    if (shareWhatsappBtn) {
+        shareWhatsappBtn.addEventListener('click', () => {
+            if (currentOpenedInvoice) C.shareInvoiceWhatsApp(currentOpenedInvoice);
+        });
+    }
+
     if (periodFilterGroup) {
         periodFilterGroup.querySelectorAll('.period-pill-btn').forEach(btn => {
-            btn.addEventListener('click', (e) => {
+            btn.addEventListener('click', () => {
                 periodFilterGroup.querySelectorAll('.period-pill-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 currentSelectedPeriod = btn.getAttribute('data-period');
@@ -106,40 +150,98 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Refresh listener
-    if (refreshAccountsBtn) {
-        refreshAccountsBtn.addEventListener('click', () => {
-            loadAccountsData();
+    if (refreshAccountsBtn) refreshAccountsBtn.addEventListener('click', () => loadAccountsData(true));
+    if (ledgerSearchInput) ledgerSearchInput.addEventListener('input', filterAndRenderLedger);
+    if (paymentFilterSelect) paymentFilterSelect.addEventListener('change', filterAndRenderLedger);
+    if (printReportBtn) printReportBtn.addEventListener('click', () => window.print());
+    if (exportCsvBtn) exportCsvBtn.addEventListener('click', exportTransactionsCsv);
+
+    function computeAccountsFromInvoices(invoicesList) {
+        const nowDate = new Date();
+        const todayStr = C.localDateYmd(nowDate);
+        const monthPrefix = todayStr.slice(0, 7);
+
+        const dayOfWeek = nowDate.getDay();
+        const diffToMonday = (dayOfWeek === 0 ? -6 : 1) - dayOfWeek;
+        const monday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + diffToMonday);
+        const mondayStr = C.localDateYmd(monday);
+
+        const daily = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
+        const weekly = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
+        const monthly = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
+        const allTime = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
+        const paymentModes = { Cash: 0, UPI: 0, Card: 0, Pending: 0, Other: 0 };
+        const transactions = [];
+
+        (invoicesList || []).forEach(inv => {
+            const dateStr = C.normalizeYmd(inv.date || inv.timestamp) || '';
+            const consult = C.parseNum(inv.consultationCharge);
+            const xray = C.parseNum(inv.xrayCharge);
+            const pharm = C.parseNum(inv.pharmacyCharge);
+            const tot = C.parseNum(inv.totalAmount);
+            if (tot <= 0 && consult <= 0 && xray <= 0 && pharm <= 0) return;
+
+            const pMode = (inv.paymentMode || 'Cash').trim();
+
+            allTime.total += tot;
+            allTime.consultation += consult;
+            allTime.xray += xray;
+            allTime.pharmacy += pharm;
+            allTime.count++;
+
+            const pmLow = pMode.toLowerCase();
+            if (pmLow.includes('upi') || pmLow.includes('online') || pmLow.includes('gpay')) paymentModes.UPI += tot;
+            else if (pmLow.includes('card')) paymentModes.Card += tot;
+            else if (pmLow.includes('pending')) paymentModes.Pending += tot;
+            else if (pmLow.includes('cash')) paymentModes.Cash += tot;
+            else paymentModes.Other += tot;
+
+            if (dateStr === todayStr) {
+                daily.total += tot;
+                daily.consultation += consult;
+                daily.xray += xray;
+                daily.pharmacy += pharm;
+                daily.count++;
+            }
+            if (dateStr && dateStr >= mondayStr && dateStr <= todayStr) {
+                weekly.total += tot;
+                weekly.consultation += consult;
+                weekly.xray += xray;
+                weekly.pharmacy += pharm;
+                weekly.count++;
+            }
+            if (dateStr && dateStr.startsWith(monthPrefix)) {
+                monthly.total += tot;
+                monthly.consultation += consult;
+                monthly.xray += xray;
+                monthly.pharmacy += pharm;
+                monthly.count++;
+            }
+
+            transactions.push({
+                ...inv,
+                dateStr,
+                date: inv.date || dateStr
+            });
         });
+
+        transactions.sort((a, b) => (b.dateStr || b.date || '').localeCompare(a.dateStr || a.date || ''));
+
+        return {
+            status: 'success',
+            daily,
+            weekly,
+            monthly,
+            allTime,
+            paymentModes,
+            transactions,
+            todayDate: todayStr,
+            mondayDate: mondayStr,
+            currentMonth: monthPrefix
+        };
     }
 
-    // Ledger Search & Filter listeners
-    if (ledgerSearchInput) {
-        ledgerSearchInput.addEventListener('input', () => {
-            filterAndRenderLedger();
-        });
-    }
-    if (paymentFilterSelect) {
-        paymentFilterSelect.addEventListener('change', () => {
-            filterAndRenderLedger();
-        });
-    }
-
-    // Print & Export
-    if (printReportBtn) {
-        printReportBtn.addEventListener('click', () => {
-            window.print();
-        });
-    }
-
-    if (exportCsvBtn) {
-        exportCsvBtn.addEventListener('click', () => {
-            exportTransactionsCsv();
-        });
-    }
-
-    // Main fetch function
-    async function loadAccountsData() {
+    async function loadAccountsData(force = false) {
         const role = (window.DentalPortal && window.DentalPortal.getRole)
             ? window.DentalPortal.getRole()
             : (sessionStorage.getItem('dental_user_role') || 'staff');
@@ -148,183 +250,37 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        // Render cached snapshot immediately
+        const cached = C.getCachedSnapshot();
+        if (cached.invoices.length > 0 && !currentAccountsData) {
+            currentAccountsData = computeAccountsFromInvoices(cached.invoices);
+            allLedgerTransactions = currentAccountsData.transactions;
+            renderDashboardOverview();
+            updateCategoryBreakdown();
+            filterAndRenderLedger();
+        }
+
         showLoader(true);
         hideMessage();
 
         try {
-            // First try dedicated getAccounts action
-            let dataLoaded = false;
-            try {
-                const res = await fetch(`${SCRIPT_URL}?action=getAccounts`);
-                const json = await res.json();
-                if (json && json.status === 'success' && json.allTime) {
-                    currentAccountsData = json;
-                    allLedgerTransactions = json.transactions || [];
-                    dataLoaded = true;
-                }
-            } catch (apiErr) {
-                console.log('getAccounts action notice, checking fallback...', apiErr);
-            }
-
-            // Fallback: If getAccounts is not yet deployed on Google Apps Script, compute from getPatients
-            if (!dataLoaded) {
-                const pRes = await fetch(`${SCRIPT_URL}?action=getPatients`);
-                const pJson = await pRes.json();
-                if (pJson && pJson.status === 'success' && Array.isArray(pJson.data)) {
-                    currentAccountsData = computeAccountsFromPatients(pJson.data);
-                    allLedgerTransactions = currentAccountsData.transactions;
-                    dataLoaded = true;
-                } else {
-                    throw new Error(pJson.message || 'Could not fetch records from Google Sheets');
-                }
-            }
+            const snap = await C.syncAllFromCloud({ force });
+            currentAccountsData = computeAccountsFromInvoices(snap.invoices || []);
+            allLedgerTransactions = currentAccountsData.transactions;
 
             renderDashboardOverview();
             updateCategoryBreakdown();
             filterAndRenderLedger();
-
         } catch (err) {
             console.error('Accounts loading error:', err);
-            showMessage('Error loading financial accounts: ' + (err.message || 'Check network connection.'), 'error');
+            showMessage('Showing cached financial records (check network connection).', 'error');
         } finally {
             showLoader(false);
         }
     }
 
-    // Compute Accounts in-browser if backend is older version
-    function computeAccountsFromPatients(patientsList) {
-        const nowDate = new Date();
-        const y = nowDate.getFullYear();
-        const m = ('0' + (nowDate.getMonth() + 1)).slice(-2);
-        const d = ('0' + nowDate.getDate()).slice(-2);
-        const todayStr = `${y}-${m}-${d}`;
-        const monthPrefix = `${y}-${m}`;
-
-        // Monday of current week
-        const dayOfWeek = nowDate.getDay();
-        const diffToMonday = (dayOfWeek === 0 ? -6 : 1) - dayOfWeek;
-        const monday = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + diffToMonday);
-        const monY = monday.getFullYear();
-        const monM = ('0' + (monday.getMonth() + 1)).slice(-2);
-        const monD = ('0' + monday.getDate()).slice(-2);
-        const mondayStr = `${monY}-${monM}-${monD}`;
-
-        const daily = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
-        const weekly = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
-        const monthly = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
-        const allTime = { total: 0, consultation: 0, xray: 0, pharmacy: 0, count: 0 };
-
-        const paymentModes = { Cash: 0, UPI: 0, Card: 0, Pending: 0, Other: 0 };
-        const transactions = [];
-
-        patientsList.forEach(patient => {
-            const visits = Array.isArray(patient.visits) ? patient.visits : [];
-            visits.forEach(v => {
-                const ts = (v.timestamp || '').toString();
-                let dateStr = ts.slice(0, 10);
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-                    const parsed = new Date(ts);
-                    if (!isNaN(parsed.getTime())) {
-                        dateStr = `${parsed.getFullYear()}-${('0' + (parsed.getMonth() + 1)).slice(-2)}-${('0' + parsed.getDate()).slice(-2)}`;
-                    }
-                }
-
-                let consult = parseFloat(v.consultationCharge) || 0;
-                let doc = (v.doctorConsulted || patient.doctorConsulted || '').trim();
-                if (typeof v.consultationCharge === 'string' && v.consultationCharge.toLowerCase().trim() === doc.toLowerCase().trim()) {
-                    consult = 0;
-                }
-                const xray = parseFloat(v.xrayCharge) || 0;
-                const pharm = parseFloat(v.pharmacyCharge) || 0;
-                const tot = parseFloat(v.totalAmount) || (consult + xray + pharm);
-                const pMode = (v.paymentMode || 'Cash').trim();
-                const invNo = v.invoiceNo || ('INV-' + (ts ? ts.replace(/\D/g, '').slice(0, 8) : Date.now().toString().slice(-6)));
-
-                if (tot <= 0 && consult <= 0 && xray <= 0 && pharm <= 0) return;
-
-                // All Time
-                allTime.total += tot;
-                allTime.consultation += consult;
-                allTime.xray += xray;
-                allTime.pharmacy += pharm;
-                allTime.count++;
-
-                // Payment mode
-                const pmLow = pMode.toLowerCase();
-                if (pmLow.includes('upi') || pmLow.includes('online') || pmLow.includes('gpay')) {
-                    paymentModes.UPI += tot;
-                } else if (pmLow.includes('card')) {
-                    paymentModes.Card += tot;
-                } else if (pmLow.includes('pending')) {
-                    paymentModes.Pending += tot;
-                } else if (pmLow.includes('cash')) {
-                    paymentModes.Cash += tot;
-                } else {
-                    paymentModes.Other += tot;
-                }
-
-                // Daily
-                if (dateStr === todayStr) {
-                    daily.total += tot;
-                    daily.consultation += consult;
-                    daily.xray += xray;
-                    daily.pharmacy += pharm;
-                    daily.count++;
-                }
-
-                // Weekly
-                if (dateStr >= mondayStr && dateStr <= todayStr) {
-                    weekly.total += tot;
-                    weekly.consultation += consult;
-                    weekly.xray += xray;
-                    weekly.pharmacy += pharm;
-                    weekly.count++;
-                }
-
-                // Monthly
-                if (dateStr.startsWith(monthPrefix)) {
-                    monthly.total += tot;
-                    monthly.consultation += consult;
-                    monthly.xray += xray;
-                    monthly.pharmacy += pharm;
-                    monthly.count++;
-                }
-
-                transactions.push({
-                    invoiceNo: invNo,
-                    date: ts || dateStr,
-                    dateStr: dateStr,
-                    patientName: patient.fullName || 'Patient',
-                    phone: patient.phone || '',
-                    doctorConsulted: doc || 'Doctor',
-                    consultationCharge: consult,
-                    xrayCharge: xray,
-                    pharmacyCharge: pharm,
-                    totalAmount: tot,
-                    paymentMode: pMode
-                });
-            });
-        });
-
-        transactions.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-        return {
-            status: 'success',
-            daily: daily,
-            weekly: weekly,
-            monthly: monthly,
-            allTime: allTime,
-            paymentModes: paymentModes,
-            transactions: transactions,
-            todayDate: todayStr,
-            currentMonth: monthPrefix
-        };
-    }
-
-    // Render 4-metric overview cards
     function renderDashboardOverview() {
         if (!currentAccountsData) return;
-
         const d = currentAccountsData.daily || { total: 0, count: 0 };
         const w = currentAccountsData.weekly || { total: 0, count: 0 };
         const m = currentAccountsData.monthly || { total: 0, count: 0 };
@@ -342,31 +298,19 @@ document.addEventListener('DOMContentLoaded', () => {
         alltimeTotalDisplay.textContent = `₹${(a.total || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         alltimeVisitsCount.textContent = `${a.count || 0} total visit${a.count === 1 ? '' : 's'}`;
 
-        // Payment Modes
         renderPaymentModes();
     }
 
-    // Render Category Breakdown (Consultation, X-Ray, Pharmacy) based on currentSelectedPeriod
     function updateCategoryBreakdown() {
         if (!currentAccountsData) return;
 
         let activeMetrics = currentAccountsData.allTime;
         let periodName = 'All-Time';
+        if (currentSelectedPeriod === 'today') { activeMetrics = currentAccountsData.daily; periodName = 'Today'; }
+        else if (currentSelectedPeriod === 'week') { activeMetrics = currentAccountsData.weekly; periodName = 'This Week'; }
+        else if (currentSelectedPeriod === 'month') { activeMetrics = currentAccountsData.monthly; periodName = 'This Month'; }
 
-        if (currentSelectedPeriod === 'today') {
-            activeMetrics = currentAccountsData.daily;
-            periodName = 'Today';
-        } else if (currentSelectedPeriod === 'week') {
-            activeMetrics = currentAccountsData.weekly;
-            periodName = 'This Week';
-        } else if (currentSelectedPeriod === 'month') {
-            activeMetrics = currentAccountsData.monthly;
-            periodName = 'This Month';
-        }
-
-        if (activeCategoryPeriodLabel) {
-            activeCategoryPeriodLabel.textContent = periodName;
-        }
+        if (activeCategoryPeriodLabel) activeCategoryPeriodLabel.textContent = periodName;
 
         const tot = activeMetrics.total || 0;
         const consult = activeMetrics.consultation || 0;
@@ -378,21 +322,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const xrayPct = tot > 0 ? ((xray / tot) * 100).toFixed(1) : '0';
         const pharmPct = tot > 0 ? ((pharm / tot) * 100).toFixed(1) : '0';
 
-        // Consultation
         catConsultationAmount.textContent = `₹${consult.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         catConsultationPercent.textContent = `${consultPct}%`;
         catConsultationBar.style.width = `${Math.min(100, consultPct)}%`;
         catConsultationCount.textContent = count;
         catConsultationAvg.textContent = `₹${count > 0 ? (consult / count).toFixed(2) : '0.00'}`;
 
-        // X-Ray
         catXrayAmount.textContent = `₹${xray.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         catXrayPercent.textContent = `${xrayPct}%`;
         catXrayBar.style.width = `${Math.min(100, xrayPct)}%`;
         catXrayCount.textContent = count;
         catXrayAvg.textContent = `₹${count > 0 ? (xray / count).toFixed(2) : '0.00'}`;
 
-        // Pharmacy
         catPharmacyAmount.textContent = `₹${pharm.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         catPharmacyPercent.textContent = `${pharmPct}%`;
         catPharmacyBar.style.width = `${Math.min(100, pharmPct)}%`;
@@ -400,7 +341,6 @@ document.addEventListener('DOMContentLoaded', () => {
         catPharmacyAvg.textContent = `₹${count > 0 ? (pharm / count).toFixed(2) : '0.00'}`;
     }
 
-    // Render Payment Modes
     function renderPaymentModes() {
         const pm = currentAccountsData.paymentModes || { Cash: 0, UPI: 0, Card: 0, Pending: 0 };
         const cash = pm.Cash || 0;
@@ -418,11 +358,10 @@ document.addEventListener('DOMContentLoaded', () => {
             totalPaymentModeSum.textContent = `Total Received & Pending: ₹${total.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         }
 
-        // Count transactions per mode
         let cCash = 0, cUpi = 0, cCard = 0, cPending = 0;
         allLedgerTransactions.forEach(t => {
             const m = (t.paymentMode || '').toLowerCase();
-            if (m.includes('upi') || m.includes('online')) cUpi++;
+            if (m.includes('upi') || m.includes('online') || m.includes('gpay')) cUpi++;
             else if (m.includes('card')) cCard++;
             else if (m.includes('pending')) cPending++;
             else if (m.includes('cash')) cCash++;
@@ -434,7 +373,6 @@ document.addEventListener('DOMContentLoaded', () => {
         payPendingCount.textContent = `${cPending} transaction${cPending === 1 ? '' : 's'}`;
     }
 
-    // Filter and render the transaction ledger table
     function filterAndRenderLedger() {
         if (!ledgerTableBody) return;
 
@@ -442,14 +380,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const mode = (paymentFilterSelect ? paymentFilterSelect.value : 'all').toLowerCase();
 
         const todayStr = currentAccountsData ? currentAccountsData.todayDate : '';
+        const mondayStr = currentAccountsData ? currentAccountsData.mondayDate : '';
         const monthPrefix = currentAccountsData ? currentAccountsData.currentMonth : '';
 
         const filtered = allLedgerTransactions.filter(t => {
-            // Period filter
             if (currentSelectedPeriod === 'today' && t.dateStr !== todayStr) return false;
-            if (currentSelectedPeriod === 'month' && !t.dateStr.startsWith(monthPrefix)) return false;
+            if (currentSelectedPeriod === 'week' && !(t.dateStr && t.dateStr >= mondayStr && t.dateStr <= todayStr)) return false;
+            if (currentSelectedPeriod === 'month' && !(t.dateStr && t.dateStr.startsWith(monthPrefix))) return false;
 
-            // Mode filter
             if (mode !== 'all') {
                 const tMode = (t.paymentMode || '').toLowerCase();
                 if (mode === 'cash' && !tMode.includes('cash')) return false;
@@ -458,17 +396,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (mode === 'pending' && !tMode.includes('pending')) return false;
             }
 
-            // Text search
             if (q) {
-                const pName = (t.patientName || '').toLowerCase();
+                const pName = (t.fullName || t.patientName || '').toLowerCase();
                 const pPhone = (t.phone || '').toLowerCase();
                 const doc = (t.doctorConsulted || '').toLowerCase();
                 const inv = (t.invoiceNo || '').toLowerCase();
-                if (!pName.includes(q) && !pPhone.includes(q) && !doc.includes(q) && !inv.includes(q)) {
-                    return false;
-                }
+                if (!pName.includes(q) && !pPhone.includes(q) && !doc.includes(q) && !inv.includes(q)) return false;
             }
-
             return true;
         });
 
@@ -483,11 +417,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        ledgerTableBody.innerHTML = filtered.map(t => {
-            const consult = parseFloat(t.consultationCharge) || 0;
-            const xray = parseFloat(t.xrayCharge) || 0;
-            const pharm = parseFloat(t.pharmacyCharge) || 0;
-            const tot = parseFloat(t.totalAmount) || 0;
+        ledgerTableBody.innerHTML = filtered.map((t, idx) => {
+            const consult = C.parseNum(t.consultationCharge);
+            const xray = C.parseNum(t.xrayCharge);
+            const pharm = C.parseNum(t.pharmacyCharge);
+            const tot = C.parseNum(t.totalAmount);
 
             let badgeStyle = 'background: #dcfce7; color: #15803d;';
             const m = (t.paymentMode || '').toLowerCase();
@@ -497,65 +431,83 @@ document.addEventListener('DOMContentLoaded', () => {
 
             return `
                 <tr>
-                    <td style="font-weight: 500;">${escapeHtml(t.date || t.dateStr || '')}</td>
-                    <td style="font-weight: 700; color: #1e3a8a;">${escapeHtml(t.invoiceNo || '')}</td>
+                    <td style="font-weight: 500;">${C.escapeHtml(C.formatDisplayDate(t.dateStr || t.date))}</td>
+                    <td style="font-weight: 700; color: #1e3a8a;">${C.escapeHtml(C.cleanBillNo(t.invoiceNo))}</td>
                     <td>
-                        <strong>${escapeHtml(t.patientName || 'Patient')}</strong>
-                        ${t.phone ? `<div style="font-size: 0.78rem; color: #64748b;">${escapeHtml(t.phone)}</div>` : ''}
+                        <strong>${C.escapeHtml(t.fullName || t.patientName || 'Patient')}</strong>
+                        ${t.phone ? `<div style="font-size: 0.78rem; color: #64748b;">${C.escapeHtml(t.phone)}</div>` : ''}
                     </td>
-                    <td>${escapeHtml(t.doctorConsulted || 'Doctor')}</td>
+                    <td>${C.escapeHtml(t.doctorConsulted || 'Doctor')}</td>
                     <td class="amount-col">₹${consult.toFixed(2)}</td>
                     <td class="amount-col">₹${xray.toFixed(2)}</td>
                     <td class="amount-col">₹${pharm.toFixed(2)}</td>
                     <td class="amount-col total-col">₹${tot.toFixed(2)}</td>
                     <td>
                         <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 700; ${badgeStyle}">
-                            ${escapeHtml(t.paymentMode || 'Cash')}
+                            ${C.escapeHtml(t.paymentMode || 'Cash')}
                         </span>
                     </td>
                     <td>
-                        <a href="search.html?phone=${encodeURIComponent(t.phone || '')}&name=${encodeURIComponent(t.patientName || '')}&invoice=${encodeURIComponent(t.invoiceNo || '')}&openInvoice=true" class="mini-btn" style="background: #0d9488; color: white; padding: 4px 10px; border-radius: 6px; font-size: 0.78rem; text-decoration: none; display: inline-flex; align-items: center; gap: 4px;" title="View Official Hospital Invoice">
-                            <span>🧾</span> Invoice
-                        </a>
+                        <div style="display:flex; gap:4px;">
+                            <button type="button" class="mini-btn btn-acc-show-inv" data-idx="${idx}" style="background: #0d9488; color: white; padding: 4px 10px; border-radius: 6px; font-size: 0.78rem; border: none; cursor: pointer; font-weight: 700;" title="Show Invoice">
+                                <span>🧾</span> Invoice
+                            </button>
+                            <button type="button" class="mini-btn btn-acc-dl-inv" data-idx="${idx}" style="background: #f1f5f9; color: #334155; padding: 4px 8px; border-radius: 6px; font-size: 0.78rem; border: 1px solid #cbd5e1; cursor: pointer; font-weight: 700;" title="Download Invoice">
+                                📥
+                            </button>
+                        </div>
                     </td>
                 </tr>
             `;
         }).join('');
+
+        ledgerTableBody.querySelectorAll('.btn-acc-show-inv').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const i = parseInt(btn.getAttribute('data-idx'), 10);
+                if (filtered[i]) openInvoiceModal(filtered[i]);
+            });
+        });
+
+        ledgerTableBody.querySelectorAll('.btn-acc-dl-inv').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const i = parseInt(btn.getAttribute('data-idx'), 10);
+                if (filtered[i]) {
+                    C.downloadInvoice(filtered[i]);
+                    showToast('Invoice Downloaded', `Saved Invoice ${C.cleanBillNo(filtered[i].invoiceNo)}`, 'success');
+                }
+            });
+        });
     }
 
-    // Export CSV
     function exportTransactionsCsv() {
         if (!allLedgerTransactions || allLedgerTransactions.length === 0) {
             alert('No transaction records available to export.');
             return;
         }
-
         const headers = ['Date', 'Invoice No', 'Patient Name', 'Phone', 'Doctor Consulted', 'Consultation Charge (INR)', 'X-Ray Charge (INR)', 'Pharmacy Charge (INR)', 'Total Amount (INR)', 'Payment Mode'];
         const csvRows = [headers.join(',')];
-
         allLedgerTransactions.forEach(t => {
             const row = [
                 `"${(t.date || '').replace(/"/g, '""')}"`,
                 `"${(t.invoiceNo || '').replace(/"/g, '""')}"`,
-                `"${(t.patientName || '').replace(/"/g, '""')}"`,
+                `"${(t.fullName || t.patientName || '').replace(/"/g, '""')}"`,
                 `"${(t.phone || '').replace(/"/g, '""')}"`,
                 `"${(t.doctorConsulted || '').replace(/"/g, '""')}"`,
-                (parseFloat(t.consultationCharge) || 0).toFixed(2),
-                (parseFloat(t.xrayCharge) || 0).toFixed(2),
-                (parseFloat(t.pharmacyCharge) || 0).toFixed(2),
-                (parseFloat(t.totalAmount) || 0).toFixed(2),
+                C.parseNum(t.consultationCharge).toFixed(2),
+                C.parseNum(t.xrayCharge).toFixed(2),
+                C.parseNum(t.pharmacyCharge).toFixed(2),
+                C.parseNum(t.totalAmount).toFixed(2),
                 `"${(t.paymentMode || '').replace(/"/g, '""')}"`
             ];
             csvRows.push(row.join(','));
         });
-
         const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvRows.join('\n'));
-        const downloadAnchor = document.createElement('a');
-        downloadAnchor.setAttribute('href', csvContent);
-        downloadAnchor.setAttribute('download', `DentalCare_Financial_Report_${new Date().toISOString().slice(0, 10)}.csv`);
-        document.body.appendChild(downloadAnchor);
-        downloadAnchor.click();
-        downloadAnchor.remove();
+        const a = document.createElement('a');
+        a.href = csvContent;
+        a.download = `DentalCare_Financial_Report_${C.localDateYmd()}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
     }
 
     function showLoader(show) {
@@ -563,33 +515,106 @@ document.addEventListener('DOMContentLoaded', () => {
         if (refreshAccountsBtn) refreshAccountsBtn.disabled = show;
     }
 
+    let _accountsMsgTimer = null;
     function showMessage(msg, type) {
         if (!accountsMessage) return;
         accountsMessage.textContent = msg;
         accountsMessage.className = `message-banner ${type === 'error' ? 'error' : 'success'}`;
         accountsMessage.style.display = 'block';
+        if (_accountsMsgTimer) clearTimeout(_accountsMsgTimer);
+        _accountsMsgTimer = setTimeout(() => { if (accountsMessage) accountsMessage.style.display = 'none'; }, 4000);
     }
 
     function hideMessage() {
         if (accountsMessage) accountsMessage.style.display = 'none';
     }
 
-    function escapeHtml(str) {
-        if (!str) return '';
-        return str.toString()
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;')
-            .replace(/'/g, '&#39;');
+    loadAccountsData(false);
+    window.addEventListener('dental_role_changed', (e) => {
+        if (e.detail && e.detail.role === 'admin') loadAccountsData(false);
+    });
+
+    // Admin Force Delete All Sheet Data
+    const forceDeleteAllBtn = document.getElementById('forceDeleteAllBtn');
+    const forceDeleteModalOverlay = document.getElementById('forceDeleteModalOverlay');
+    const closeForceDeleteModalBtn = document.getElementById('closeForceDeleteModalBtn');
+    const cancelForceDeleteBtn = document.getElementById('cancelForceDeleteBtn');
+    const forceDeleteForm = document.getElementById('forceDeleteForm');
+    const forceDeleteAdminPwd = document.getElementById('forceDeleteAdminPwd');
+    const toggleForceDeletePwdBtn = document.getElementById('toggleForceDeletePwdBtn');
+    const forceDeletePwdError = document.getElementById('forceDeletePwdError');
+    const confirmForceDeleteBtn = document.getElementById('confirmForceDeleteBtn');
+
+    function openForceDeleteModal() {
+        const role = (window.DentalPortal && window.DentalPortal.getRole)
+            ? window.DentalPortal.getRole()
+            : (sessionStorage.getItem('dental_user_role') || 'staff');
+        if (role !== 'admin') {
+            showToast('Admin Only', 'Switch to Admin mode first.', 'error');
+            return;
+        }
+        if (forceDeleteAdminPwd) forceDeleteAdminPwd.value = '';
+        if (forceDeletePwdError) { forceDeletePwdError.style.display = 'none'; forceDeletePwdError.textContent = ''; }
+        if (forceDeleteModalOverlay) forceDeleteModalOverlay.classList.add('active');
+        if (forceDeleteAdminPwd) setTimeout(() => forceDeleteAdminPwd.focus(), 60);
     }
 
-    // Initial Load
-    loadAccountsData();
+    function closeForceDeleteModal() {
+        if (forceDeleteModalOverlay) forceDeleteModalOverlay.classList.remove('active');
+    }
 
-    window.addEventListener('dental_role_changed', (e) => {
-        if (e.detail && e.detail.role === 'admin') {
-            loadAccountsData();
-        }
-    });
+    if (forceDeleteAllBtn) forceDeleteAllBtn.addEventListener('click', openForceDeleteModal);
+    if (closeForceDeleteModalBtn) closeForceDeleteModalBtn.addEventListener('click', closeForceDeleteModal);
+    if (cancelForceDeleteBtn) cancelForceDeleteBtn.addEventListener('click', closeForceDeleteModal);
+    if (forceDeleteModalOverlay) {
+        forceDeleteModalOverlay.addEventListener('click', (e) => {
+            if (e.target === forceDeleteModalOverlay) closeForceDeleteModal();
+        });
+    }
+    if (toggleForceDeletePwdBtn && forceDeleteAdminPwd) {
+        toggleForceDeletePwdBtn.addEventListener('click', () => {
+            const isPwd = forceDeleteAdminPwd.type === 'password';
+            forceDeleteAdminPwd.type = isPwd ? 'text' : 'password';
+            toggleForceDeletePwdBtn.textContent = isPwd ? '🙈' : '👁️';
+        });
+    }
+    if (forceDeleteForm) {
+        forceDeleteForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const pwd = (forceDeleteAdminPwd ? forceDeleteAdminPwd.value : '').trim();
+            if (pwd !== '118022') {
+                if (forceDeletePwdError) {
+                    forceDeletePwdError.textContent = 'Incorrect admin password. Delete cancelled.';
+                    forceDeletePwdError.style.display = 'block';
+                }
+                return;
+            }
+            if (confirmForceDeleteBtn) {
+                confirmForceDeleteBtn.disabled = true;
+                confirmForceDeleteBtn.textContent = 'Deleting...';
+            }
+            if (forceDeletePwdError) forceDeletePwdError.style.display = 'none';
+            try {
+                const res = await C.forceDeleteAllData(pwd);
+                closeForceDeleteModal();
+                currentAccountsData = computeAccountsFromInvoices([]);
+                allLedgerTransactions = [];
+                renderDashboardOverview();
+                updateCategoryBreakdown();
+                filterAndRenderLedger();
+                showToast('Sheet Cleared', res.message || 'All Google Sheet data deleted.', 'success');
+                showMessage(res.message || 'All Google Sheet data deleted successfully.', 'success');
+            } catch (err) {
+                if (forceDeletePwdError) {
+                    forceDeletePwdError.textContent = err.message || 'Could not delete Google Sheet data.';
+                    forceDeletePwdError.style.display = 'block';
+                }
+            } finally {
+                if (confirmForceDeleteBtn) {
+                    confirmForceDeleteBtn.disabled = false;
+                    confirmForceDeleteBtn.textContent = 'Delete All Data';
+                }
+            }
+        });
+    }
 });

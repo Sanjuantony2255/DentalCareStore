@@ -50,6 +50,10 @@
                     <span class="nav-icon">📋</span>
                     <span>Registration & Revisit</span>
                 </a>
+                <a href="doctor.html" class="sidebar-link" data-tooltip="Doctor Treatments & Billing">
+                    <span class="nav-icon">🩺</span>
+                    <span>Doctor Treatments</span>
+                </a>
                 <a href="appointments.html" class="sidebar-link" data-tooltip="Appointments & Calendar">
                     <span class="nav-icon">📅</span>
                     <span>Appointments & Calendar</span>
@@ -80,6 +84,7 @@
                         <div class="doc-phone"><a href="tel:9072467117" style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a></div>
                         <div class="doc-email">manjalymdc@gmail.com</div>
                     </div>
+                </div>
                 <div class="sidebar-brand-credit">
                     <div class="credit-clinic-name">Manjaly Multi Speciality Dental Care</div>
                     <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer" class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed with ❤️ by <strong>Sanju Antony</strong></a>
@@ -169,6 +174,22 @@
                         </div>
 
                         <div id="searchMessage" class="search-message" style="display: none;"></div>
+                    </div>
+
+                    <!-- All Records Directory Browse (Shown before searching, like Flutter App) -->
+                    <div id="searchBrowseOverview" class="card" style="margin-top: 1rem;">
+                        <div class="card-title-row" style="flex-wrap: wrap; gap: 0.6rem;">
+                            <h3><span class="icon">📂</span> All Patients &amp; Invoices</h3>
+                            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                                <span class="card-sub-badge" id="browseOverviewCount">Syncing records...</span>
+                                <button type="button" id="refreshSearchOverviewBtn" class="mini-btn" style="background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; padding: 4px 10px; border-radius: 6px; font-weight: 700; cursor: pointer;">
+                                    🔄 Sync
+                                </button>
+                            </div>
+                        </div>
+                        <div id="searchBrowseList" style="display: flex; flex-direction: column; gap: 0.75rem;">
+                            <div style="text-align: center; padding: 1.5rem; color: #64748b;">Loading patients &amp; invoices...</div>
+                        </div>
                     </div>
 
                     <!-- Search Loading Skeleton -->
@@ -268,9 +289,14 @@
 
                         <!-- Previously Generated Invoices Card -->
                         <div class="card" id="patientInvoicesCard">
-                            <div class="card-title-row">
-                                <h3><span class="icon">🧾</span> Previous Invoices & Billing Receipts</h3>
-                                <span class="card-sub-badge" id="invoicesCountBadge">Recorded Receipts</span>
+                            <div class="card-title-row" style="flex-wrap: wrap; gap: 0.6rem;">
+                                <h3><span class="icon">🧾</span> Previous Invoices &amp; Billing Receipts</h3>
+                                <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
+                                    <span class="card-sub-badge" id="invoicesCountBadge">Recorded Receipts</span>
+                                    <button type="button" id="btnNewPatientInvoice" class="mini-btn" style="background: #0d9488; color: white; border: none; padding: 5px 12px; border-radius: 7px; font-weight: 700; cursor: pointer; font-size: 0.82rem;">
+                                        ➕ Generate Invoice
+                                    </button>
+                                </div>
                             </div>
                             <div id="patientInvoicesList">
                                 <!-- Invoices list injected here -->
@@ -341,12 +367,15 @@
                     <!-- Metadata Header -->
                     <div class="ref-inv-meta-row">
                         <div class="ref-inv-meta-left">
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">INV-0000</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
                             <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
                             <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
                         </div>
                         <div class="ref-inv-meta-right">
                             <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDoctor">-</span></div>
                         </div>
                     </div>
 
@@ -374,6 +403,14 @@
                             <tr class="ref-inv-net-row">
                                 <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
                             </tr>
                         </tfoot>
                     </table>
@@ -434,22 +471,56 @@
             
             <form id="createInvoiceForm" style="padding: 1.5rem 2rem;">
                 <p style="font-size: 0.9rem; color: #64748b; margin-bottom: 1.2rem;">
-                    Confirm or update consultation, X-ray, and pharmacy charges to show and store this invoice in Google Drive & Google Sheets.
+                    Confirm or update consultation, treatment, and custom extra charges to show and store this invoice in Google Drive & Google Sheets.
                 </p>
 
                 <div class="input-grid" style="grid-template-columns: 1fr; gap: 1rem; margin-bottom: 1.2rem;">
                     <div class="input-group">
+                        <input type="text" id="createInvTreatment" placeholder=" " list="createInvTreatmentsList">
+                        <label for="createInvTreatment">Treatment / Procedure Name</label>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 0.75rem;">
+                        <div class="input-group">
+                            <input type="number" id="createInvTreatmentCharge" min="0" step="any" placeholder=" " value="0">
+                            <label for="createInvTreatmentCharge">Treatment Charge (₹)</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="number" id="createInvTreatmentNos" min="1" step="1" placeholder=" " value="1">
+                            <label for="createInvTreatmentNos" class="active-label">Nos (Qty)</label>
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+                        <div class="input-group">
+                            <input type="date" id="createInvDate" placeholder=" ">
+                            <label for="createInvDate" class="active-label">Invoice Date</label>
+                        </div>
+                        <div class="input-group">
+                            <input type="text" id="createInvDoctor" placeholder=" ">
+                            <label for="createInvDoctor">Doctor Consulted</label>
+                        </div>
+                    </div>
+                    <div class="input-group">
                         <input type="number" id="createInvConsultation" min="0" step="any" placeholder=" " value="0">
-                        <label for="createInvConsultation">Consultation Charge (₹ / $)</label>
+                        <label for="createInvConsultation">Consultation Charge (₹)</label>
                     </div>
                     <div class="input-group">
                         <input type="number" id="createInvXray" min="0" step="any" placeholder=" " value="0">
-                        <label for="createInvXray">X-Ray Charge (₹ / $)</label>
+                        <label for="createInvXray">X-Ray Charge (₹)</label>
                     </div>
                     <div class="input-group">
                         <input type="number" id="createInvPharmacy" min="0" step="any" placeholder=" " value="0">
-                        <label for="createInvPharmacy">Pharmacy / Medicines Charge (₹ / $)</label>
+                        <label for="createInvPharmacy">Pharmacy / Medicines Charge (₹)</label>
                     </div>
+
+                    <!-- Custom Extra Charges Container -->
+                    <div class="custom-charges-container" style="border: 1px dashed #cbd5e1; border-radius: 8px; padding: 12px; background: #f8fafc;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                            <span style="font-size: 0.85rem; font-weight: 700; color: #1e293b;">➕ Extra / Custom Charges:</span>
+                            <button type="button" id="addCreateInvCustomBtn" class="mini-btn" style="background: #0d9488; color: #fff; padding: 4px 10px; font-size: 0.75rem; border-radius: 5px; cursor: pointer; border: none;">+ Add Extra Charge</button>
+                        </div>
+                        <div id="createInvCustomChargesList" style="display: flex; flex-direction: column; gap: 8px;"></div>
+                    </div>
+
                     <div class="input-group">
                         <select id="createInvPaymentMode">
                             <option value="Cash" selected>Cash</option>
@@ -478,6 +549,7 @@
 
     <!-- Universal Sidebar Controller & Embedded Assets -->
     <script src="assets/img/invoice-assets.js"></script>
+    <script src="clinic-core.js"></script>
     <script src="sidebar.js"></script>
     <script src="search.js"></script>
 </body>

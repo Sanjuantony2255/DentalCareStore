@@ -7,6 +7,7 @@
  *    via (Extensions > Apps Script), it automatically connects to your sheet. Leave SPREADSHEET_ID empty.
  * 2. Standalone script: If created at script.google.com, copy your Google Sheet ID
  *    from its URL (https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/edit) and paste below.
+ */
 var SPREADSHEET_ID = "1MuzymftW2wzDV5C-ljLKXHo_NyqK6Xxp-PlI7pqbhls";
 
 // CLINIC NOTIFICATION & GOOGLE CALENDAR EMAIL (Sanitized to prevent duplicate domain string)
@@ -186,23 +187,28 @@ function sendAppointmentNotificationEmail(apt, isReschedule) {
 }
 
 /**
- * Intelligent non-colliding column matcher
+ * Intelligent non-colliding column matcher (prioritizes primaryKeywords order)
  */
 function getHeaderColumnIndex(headersLower, primaryKeywords, excludeKeywords, defaultIndex) {
-  for (var c = 0; c < headersLower.length; c++) {
-    var h = headersLower[c];
-    var excluded = false;
-    if (excludeKeywords && excludeKeywords.length > 0) {
-      for (var e = 0; e < excludeKeywords.length; e++) {
-        if (h.indexOf(excludeKeywords[e]) !== -1) {
-          excluded = true;
-          break;
+  for (var k = 0; k < primaryKeywords.length; k++) {
+    var pk = primaryKeywords[k];
+    for (var c = 0; c < headersLower.length; c++) {
+      var h = headersLower[c];
+      var excluded = false;
+      if (excludeKeywords && excludeKeywords.length > 0) {
+        for (var e = 0; e < excludeKeywords.length; e++) {
+          if (h.indexOf(excludeKeywords[e]) !== -1) {
+            excluded = true;
+            break;
+          }
         }
       }
-    }
-    if (excluded) continue;
-    for (var k = 0; k < primaryKeywords.length; k++) {
-      if (h.indexOf(primaryKeywords[k]) !== -1) return c;
+      if (excluded) continue;
+      if (pk === 'id' || pk === 'op') {
+        if (h === pk || h.indexOf(pk + ' ') === 0 || h.indexOf(' ' + pk) !== -1) return c;
+      } else if (h.indexOf(pk) !== -1) {
+        return c;
+      }
     }
   }
   return defaultIndex;
@@ -230,24 +236,35 @@ function getVisitsSheet(ss) {
   }
 
   var headers = [
-    'Timestamp', 
     'OP Number',
+    'Timestamp', 
     'Full Name', 
     'Phone', 
     'Email', 
     'DOB', 
     'Gender', 
     'Medical History', 
+    'Drug Allergies',
+    'Chief Complaint',
     'Disease History', 
+    'Treatment',
+    'Treatment Charge',
+    'Treatment Nos',
+    'Treatment Rate',
+    'Custom Charges',
     'Last Visit Date', 
     'Doctor Consulted',
     'Consultation Charge',
     'X-Ray Charge',
     'Pharmacy Charge',
     'Total Amount',
+    'Advance Payment',
+    'Balance Remaining',
     'Payment Mode',
     'Invoice No',
-    'Google Drive Invoice URL'
+    'Google Drive Invoice URL',
+    'Visit ID',
+    'Visit Status'
   ];
 
   if (sheet.getLastRow() === 0) {
@@ -255,10 +272,24 @@ function getVisitsSheet(ss) {
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#0d9488').setFontColor('#ffffff');
     sheet.setFrozenRows(1);
   } else {
-    // Check existing headers and make sure all required headers exist
+    // Check existing headers: rename legacy 'ID' column to 'OP Number' and ensure required headers exist
     var lastCol = Math.max(sheet.getLastColumn(), 1);
     var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
     var existingHeadersLower = existingHeaders.map(function(h) { return (h || '').toString().toLowerCase().trim(); });
+
+    var idColIdx = existingHeadersLower.indexOf('id');
+    var opColIdx = -1;
+    for (var oIdx = 0; oIdx < existingHeadersLower.length; oIdx++) {
+      var eh = existingHeadersLower[oIdx];
+      if (eh === 'op' || eh.indexOf('op number') !== -1 || eh.indexOf('op no') !== -1 || eh.indexOf('opnum') !== -1 || eh.indexOf('op#') !== -1) {
+        opColIdx = oIdx;
+        break;
+      }
+    }
+    if (idColIdx !== -1 && opColIdx === -1) {
+      sheet.getRange(1, idColIdx + 1).setValue('OP Number');
+      existingHeadersLower[idColIdx] = 'op number';
+    }
     
     var missingHeaders = [];
     for (var hIdx = 0; hIdx < headers.length; hIdx++) {
@@ -287,18 +318,183 @@ function getVisitsSheet(ss) {
 }
 
 /**
+ * Ensures the Patients sheet uses "OP Number" (instead of "ID") and backfills
+ * permanent unique OP Numbers onto any existing patient rows that have a blank OP.
+ */
+function ensurePatientsOpNumbers(ss) {
+  var visitsSheet = getVisitsSheet(ss);
+  var data = visitsSheet.getDataRange().getValues();
+  if (!data || data.length <= 1) return;
+
+  var headersLower = data[0].map(function(h) { return (h || '').toString().toLowerCase().trim(); });
+  var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+  if (colOp === -1) colOp = headersLower.indexOf('id');
+  if (colOp === -1) return;
+
+  var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 2);
+  var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], 3);
+  var colTime = getHeaderColumnIndex(headersLower, ['time', 'date', 'visit date', 'registered'], [], 1);
+
+  var needsBackfill = false;
+  for (var chk = 1; chk < data.length; chk++) {
+    var cNameVal = (colName >= 0 && colName < data[chk].length) ? formatCellValue(data[chk][colName]) : '';
+    var cPhoneVal = (colPhone >= 0 && colPhone < data[chk].length) ? formatCellValue(data[chk][colPhone]) : '';
+    var cOpVal = (colOp >= 0 && colOp < data[chk].length) ? formatCellValue(data[chk][colOp]) : '';
+    if ((cNameVal || cPhoneVal) && !cOpVal) {
+      needsBackfill = true;
+      break;
+    }
+  }
+  if (!needsBackfill) return;
+
+  var usedOps = {};
+  var usedOpKeys = {};
+  var knownCustomers = []; // { name, phoneDigits, op }
+
+  var invSheet = ss.getSheetByName("Invoices");
+  var invData = invSheet ? invSheet.getDataRange().getValues() : null;
+  var invHeadersLower = [];
+  var invColOp = -1, invColName = -1, invColPhone = -1;
+  if (invData && invData.length > 1) {
+    invHeadersLower = invData[0].map(function(h) { return (h || '').toString().toLowerCase().trim(); });
+    invColOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+    invColName = getHeaderColumnIndex(invHeadersLower, ['patient name', 'full name', 'name', 'patient'], ['doctor', 'dentist'], 2);
+    invColPhone = getHeaderColumnIndex(invHeadersLower, ['phone', 'mobile', 'contact', 'cell'], [], 3);
+  }
+
+  var registerCustomerOp = function(nameClean, phoneDigits, opVal) {
+    if (!opVal) return;
+    usedOps[opVal.toLowerCase()] = true;
+    var key = opVal.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (key) usedOpKeys[key] = true;
+    knownCustomers.push({ name: nameClean, phoneDigits: phoneDigits, op: opVal });
+  };
+
+  var findCustomerOp = function(nameClean, phoneDigits) {
+    for (var idx = 0; idx < knownCustomers.length; idx++) {
+      var kc = knownCustomers[idx];
+      var phoneMatch = phoneDigits && kc.phoneDigits && (
+        phoneDigits === kc.phoneDigits ||
+        (phoneDigits.length >= 10 && kc.phoneDigits.length >= 10 && phoneDigits.slice(-10) === kc.phoneDigits.slice(-10))
+      );
+      var nameMatch = nameClean && kc.name && (
+        nameClean === kc.name ||
+        nameClean.indexOf(kc.name) !== -1 ||
+        kc.name.indexOf(nameClean) !== -1
+      );
+      if (phoneMatch && (nameMatch || !nameClean || !kc.name)) return kc.op;
+      if (!phoneDigits && !kc.phoneDigits && nameClean && kc.name && nameClean === kc.name) return kc.op;
+    }
+    return '';
+  };
+
+  // Pass 1: gather all already-assigned OP numbers from Patients and Invoices
+  for (var i = 1; i < data.length; i++) {
+    var rowOp = formatCellValue(data[i][colOp]);
+    if (!rowOp) continue;
+    var rName = (colName >= 0 ? formatCellValue(data[i][colName]) : '').toLowerCase().replace(/\s+/g, ' ').trim();
+    var rPhone = extractDigits(colPhone >= 0 ? formatCellValue(data[i][colPhone]) : '');
+    registerCustomerOp(rName, rPhone, rowOp);
+  }
+  if (invData && invData.length > 1 && invColOp >= 0) {
+    for (var j = 1; j < invData.length; j++) {
+      var iOp = formatCellValue(invData[j][invColOp]);
+      if (!iOp) continue;
+      var iName = (invColName >= 0 ? formatCellValue(invData[j][invColName]) : '').toLowerCase().replace(/\s+/g, ' ').trim();
+      var iPhone = extractDigits(invColPhone >= 0 ? formatCellValue(invData[j][invColPhone]) : '');
+      registerCustomerOp(iName, iPhone, iOp);
+    }
+  }
+
+  // Pass 2: assign fixed unique OP numbers for blank rows in Patients
+  var seq = 1001;
+  var defaultPfx = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMM");
+  var opColValues = [];
+  var changed = false;
+
+  for (var r = 1; r < data.length; r++) {
+    var curOp = formatCellValue(data[r][colOp]);
+    var curNameRaw = colName >= 0 ? formatCellValue(data[r][colName]) : '';
+    var curName = curNameRaw.toLowerCase().replace(/\s+/g, ' ').trim();
+    var curPhone = extractDigits(colPhone >= 0 ? formatCellValue(data[r][colPhone]) : '');
+
+    if (!curOp && (curName || curPhone)) {
+      var matchedOp = findCustomerOp(curName, curPhone);
+      if (!matchedOp) {
+        var rowDateStr = colTime >= 0 ? normalizeDate(data[r][colTime]) : '';
+        var pfx = defaultPfx;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rowDateStr)) {
+          pfx = rowDateStr.slice(2, 4) + rowDateStr.slice(5, 7);
+        }
+        while (seq < 99999) {
+          var cand = 'OP-' + pfx + '-' + seq;
+          seq++;
+          var candKey = cand.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (!usedOps[cand.toLowerCase()] && !usedOpKeys[candKey]) {
+            matchedOp = cand;
+            break;
+          }
+        }
+        if (matchedOp) registerCustomerOp(curName, curPhone, matchedOp);
+      }
+      if (matchedOp) {
+        curOp = matchedOp;
+        changed = true;
+      }
+    }
+    opColValues.push([curOp]);
+  }
+
+  if (changed && opColValues.length > 0) {
+    visitsSheet.getRange(2, colOp + 1, opColValues.length, 1).setValues(opColValues);
+  }
+
+  // Also backfill matching empty OP cells in Invoices sheet if OP Number column exists
+  if (invData && invData.length > 1 && invColOp >= 0) {
+    var invOpValues = [];
+    var invChanged = false;
+    for (var ir = 1; ir < invData.length; ir++) {
+      var exInvOp = formatCellValue(invData[ir][invColOp]);
+      if (!exInvOp) {
+        var inName = (invColName >= 0 ? formatCellValue(invData[ir][invColName]) : '').toLowerCase().replace(/\s+/g, ' ').trim();
+        var inPhone = extractDigits(invColPhone >= 0 ? formatCellValue(invData[ir][invColPhone]) : '');
+        var foundOp = findCustomerOp(inName, inPhone);
+        if (foundOp) {
+          exInvOp = foundOp;
+          invChanged = true;
+        }
+      }
+      invOpValues.push([exInvOp]);
+    }
+    if (invChanged && invOpValues.length > 0) {
+      invSheet.getRange(2, invColOp + 1, invOpValues.length, 1).setValues(invOpValues);
+    }
+  }
+}
+
+/**
+ * Manual trigger helper: rename ID -> OP Number and backfill OP Numbers in Google Sheets.
+ */
+function setupOpNumbers() {
+  var ss = getSpreadsheet();
+  getInvoicesSheet(ss);
+  ensurePatientsOpNumbers(ss);
+}
+
+/**
  * Appends a patient visit row aligning with the header columns dynamically
  */
 function appendVisitRowMapped(sheet, data, headers) {
   var headerValues = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), headers.length)).getValues()[0];
   var row = [];
+  var customStr = Array.isArray(data.customCharges) ? JSON.stringify(data.customCharges) : (data.customCharges ? data.customCharges.toString() : '');
   
   for (var c = 0; c < headerValues.length; c++) {
     var h = (headerValues[c] || '').toString().toLowerCase().trim();
     var val = '';
     
     if (h.indexOf('time') !== -1) val = data.timestamp || '';
-    else if (h.indexOf('op') !== -1) val = data.opNumber || '';
+    else if (h === 'id' || h === 'op' || h.indexOf('op number') !== -1 || h.indexOf('op no') !== -1 || h.indexOf('opnum') !== -1 || h.indexOf('op#') !== -1 || h.indexOf('patient id') !== -1) val = data.opNumber || '';
     else if (h.indexOf('full') !== -1 || (h.indexOf('name') !== -1 && h.indexOf('doctor') === -1)) val = data.fullName || '';
     else if (h.indexOf('phone') !== -1 || h.indexOf('mobile') !== -1) val = data.phone ? "'" + data.phone.toString().trim() : '';
     else if (h.indexOf('address') !== -1) val = data.address || data.email || '';
@@ -307,14 +503,25 @@ function appendVisitRowMapped(sheet, data, headers) {
     else if (h.indexOf('dob') !== -1 || h.indexOf('birth') !== -1) val = data.dob || data.age || '';
     else if (h.indexOf('gender') !== -1 || h.indexOf('sex') !== -1) val = data.gender || '';
     else if (h.indexOf('medical') !== -1) val = data.medicalHistory || '';
-    else if (h.indexOf('allerg') !== -1 || h.indexOf('drug') !== -1 || h.indexOf('disease') !== -1) val = data.drugAllergies || data.diseaseHistory || '';
+    else if (h.indexOf('allerg') !== -1 || h.indexOf('drug') !== -1) val = data.drugAllergies || '';
+    else if (h.indexOf('chief') !== -1 || h.indexOf('complaint') !== -1) val = data.chiefComplaint || '';
+    else if (h.indexOf('disease') !== -1) val = data.diseaseHistory || data.chiefComplaint || '';
     else if (h.indexOf('last') !== -1 && h.indexOf('visit') !== -1) val = data.lastVisitDate || '';
     else if (h.indexOf('doctor') !== -1) val = data.doctorConsulted || '';
+    else if (h.indexOf('treatment charge') !== -1 || h.indexOf('procedure charge') !== -1) val = (parseFloat(data.treatmentCharge) || 0).toFixed(2);
+    else if (h.indexOf('treatment nos') !== -1 || h.indexOf('nos') !== -1) val = (data.treatmentNos || data.nos || 1).toString();
+    else if (h.indexOf('treatment rate') !== -1 || h.indexOf('rate') !== -1) val = (parseFloat(data.treatmentRate || data.rate) || parseFloat(data.treatmentCharge) || 0).toFixed(2);
+    else if (h.indexOf('treatment') !== -1 || h.indexOf('procedure') !== -1) val = data.treatment || data.diseaseHistory || '';
     else if (h.indexOf('consult') !== -1) val = (parseFloat(data.consultationCharge) || 0).toFixed(2);
     else if (h.indexOf('xray') !== -1 || h.indexOf('x-ray') !== -1) val = (parseFloat(data.xrayCharge) || 0).toFixed(2);
     else if (h.indexOf('pharm') !== -1 || h.indexOf('medicin') !== -1) val = (parseFloat(data.pharmacyCharge) || 0).toFixed(2);
+    else if (h.indexOf('custom') !== -1 || h.indexOf('extra') !== -1) val = customStr;
+    else if (h.indexOf('advance') !== -1) val = (parseFloat(data.advancePayment) || 0).toFixed(2);
+    else if (h.indexOf('balance') !== -1) val = (parseFloat(data.balanceRemaining) || 0).toFixed(2);
     else if (h.indexOf('total') !== -1 || h.indexOf('amount') !== -1) val = (parseFloat(data.totalAmount) || 0).toFixed(2);
     else if (h.indexOf('payment') !== -1 || h.indexOf('mode') !== -1) val = data.paymentMode || 'Cash';
+    else if (h.indexOf('visit id') !== -1 || h === 'visitid') val = data.visitId || '';
+    else if (h.indexOf('visit status') !== -1 || h === 'status') val = data.visitStatus || 'Pending';
     else if (h.indexOf('invoice') !== -1 && h.indexOf('drive') === -1 && h.indexOf('url') === -1) val = data.invoiceNo || '';
     else if (h.indexOf('drive') !== -1 || h.indexOf('url') !== -1 || h.indexOf('file') !== -1) val = data.driveFileUrl || '';
     
@@ -324,26 +531,103 @@ function appendVisitRowMapped(sheet, data, headers) {
   sheet.appendRow(row);
 }
 
+function appendInvoiceRowMapped(sheet, data, driveUrl) {
+  var headerValues = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0];
+  var row = [];
+  var customStr = Array.isArray(data.customCharges) ? JSON.stringify(data.customCharges) : (data.customCharges ? data.customCharges.toString() : '');
+  var phoneStr = data.phone ? "'" + data.phone.toString().trim() : '';
+
+  for (var ic = 0; ic < headerValues.length; ic++) {
+    var ih = (headerValues[ic] || '').toString().toLowerCase().trim();
+    var ival = '';
+    if (ih.indexOf('invoice') !== -1 || ih.indexOf('bill') !== -1) ival = data.invoiceNo || '';
+    else if (ih === 'op' || ih.indexOf('op number') !== -1 || ih.indexOf('op no') !== -1 || ih.indexOf('opnum') !== -1 || ih.indexOf('op#') !== -1 || ih.indexOf('patient id') !== -1) ival = data.opNumber || '';
+    else if (ih.indexOf('time') !== -1 || ih.indexOf('date') !== -1) ival = data.timestamp || '';
+    else if (ih.indexOf('patient') !== -1 || (ih.indexOf('name') !== -1 && ih.indexOf('doctor') === -1)) ival = data.fullName || data.name || data.patientName || '';
+    else if (ih.indexOf('phone') !== -1 || ih.indexOf('mobile') !== -1) ival = phoneStr;
+    else if (ih.indexOf('doctor') !== -1) ival = data.doctorConsulted || '';
+    else if (ih.indexOf('treatment charge') !== -1 || ih.indexOf('procedure charge') !== -1) ival = (parseFloat(data.treatmentCharge) || 0).toFixed(2);
+    else if (ih.indexOf('treatment nos') !== -1 || ih.indexOf('nos') !== -1) ival = (data.treatmentNos || data.nos || 1).toString();
+    else if (ih.indexOf('treatment rate') !== -1 || ih.indexOf('rate') !== -1) ival = (parseFloat(data.treatmentRate || data.rate) || parseFloat(data.treatmentCharge) || 0).toFixed(2);
+    else if (ih.indexOf('treatment') !== -1) ival = data.treatment || data.diseaseHistory || '';
+    else if (ih.indexOf('consult') !== -1) ival = (parseFloat(data.consultationCharge) || 0).toFixed(2);
+    else if (ih.indexOf('xray') !== -1 || ih.indexOf('x-ray') !== -1) ival = (parseFloat(data.xrayCharge) || 0).toFixed(2);
+    else if (ih.indexOf('pharm') !== -1 || ih.indexOf('med') !== -1) ival = (parseFloat(data.pharmacyCharge) || 0).toFixed(2);
+    else if (ih.indexOf('custom') !== -1 || ih.indexOf('extra') !== -1) ival = customStr;
+    else if (ih.indexOf('advance') !== -1) ival = (parseFloat(data.advancePayment) || 0).toFixed(2);
+    else if (ih.indexOf('balance') !== -1) ival = (parseFloat(data.balanceRemaining) || 0).toFixed(2);
+    else if (ih.indexOf('total') !== -1 || ih.indexOf('amount') !== -1) ival = (parseFloat(data.totalAmount) || 0).toFixed(2);
+    else if (ih.indexOf('payment') !== -1 || ih.indexOf('mode') !== -1) ival = data.paymentMode || 'Cash';
+    else if (ih.indexOf('address') !== -1 || ih.indexOf('place') !== -1) ival = data.address || data.email || '';
+    else if (ih.indexOf('drive') !== -1 || ih.indexOf('url') !== -1) ival = driveUrl || '';
+    row.push(ival);
+  }
+  sheet.appendRow(row);
+}
+
 function getInvoicesSheet(ss) {
   var sheet = ss.getSheetByName("Invoices");
   if (!sheet) {
     sheet = ss.insertSheet("Invoices");
     var headers = [
       'Invoice No',
+      'OP Number',
       'Date & Time',
       'Patient Name',
       'Phone',
       'Doctor Consulted',
+      'Treatment',
+      'Treatment Charge',
+      'Treatment Nos',
+      'Treatment Rate',
       'Consultation Charge',
       'X-Ray Charge',
       'Pharmacy Charge',
+      'Custom Charges',
       'Total Amount',
+      'Advance Payment',
+      'Balance Remaining',
       'Payment Mode',
+      'Address',
       'Google Drive URL'
     ];
     sheet.appendRow(headers);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
     sheet.setFrozenRows(1);
+  } else {
+    var lastCol = Math.max(sheet.getLastColumn(), 1);
+    var existingHeaders = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) { return (h || '').toString().toLowerCase().trim(); });
+    
+    var requiredCols = [
+      { name: 'OP Number', kw: ['op number', 'op no', 'op'] },
+      { name: 'Treatment', kw: ['treatment name', 'treatment procedure', 'treatment'] },
+      { name: 'Treatment Charge', kw: ['treatment charge', 'procedure charge'] },
+      { name: 'Treatment Nos', kw: ['treatment nos', 'nos', 'qty'] },
+      { name: 'Treatment Rate', kw: ['treatment rate', 'rate'] },
+      { name: 'Custom Charges', kw: ['custom charges', 'custom', 'extra'] },
+      { name: 'Advance Payment', kw: ['advance payment', 'advance paid', 'advance'] },
+      { name: 'Balance Remaining', kw: ['balance remaining', 'balance due', 'balance'] },
+      { name: 'Address', kw: ['address', 'place', 'location'] }
+    ];
+
+    for (var r = 0; r < requiredCols.length; r++) {
+      var req = requiredCols[r];
+      var found = false;
+      for (var eh = 0; eh < existingHeaders.length; eh++) {
+        for (var k = 0; k < req.kw.length; k++) {
+          if (existingHeaders[eh].indexOf(req.kw[k]) !== -1) {
+            found = true;
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (!found) {
+        lastCol++;
+        sheet.getRange(1, lastCol).setValue(req.name).setFontWeight('bold').setBackground('#1e3a8a').setFontColor('#ffffff');
+        existingHeaders.push(req.name.toLowerCase());
+      }
+    }
   }
   return sheet;
 }
@@ -450,6 +734,26 @@ function doPost(e) {
       return handleGetAccounts(ss, data);
     }
 
+    // 8b. Admin Force Delete All Sheet Data (requires Admin Password)
+    if (action === 'forceDeleteAll') {
+      return handleForceDeleteAll(ss, data);
+    }
+
+    // 8c. Bulk Import Patients into Google Sheet
+    if (action === 'importPatients') {
+      return handleImportPatients(ss, data);
+    }
+
+    // 8d. Doctor completes treatment details & generates invoice for a pending patient visit
+    if (action === 'completePatientTreatment') {
+      return handleCompletePatientTreatment(ss, data);
+    }
+
+    // 8e. Doctor marks a patient visit as Completed (or updates visit status)
+    if (action === 'updatePatientVisitStatus') {
+      return handleUpdatePatientVisitStatus(ss, data);
+    }
+
     // 9. Default: Patient Registration / Revisit & Billing
     return handlePatientRegistration(ss, data);
 
@@ -464,31 +768,45 @@ function doPost(e) {
  * Handle Patient Registration and Revisit
  */
 function handlePatientRegistration(ss, data) {
+  try {
+    ensurePatientsOpNumbers(ss);
+  } catch (opInitErr) {
+    Logger.log("ensurePatientsOpNumbers notice: " + opInitErr.toString());
+  }
   var visitsSheet = getVisitsSheet(ss);
   var timestamp = data.timestamp || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
   var phoneStr = data.phone ? "'" + data.phone.toString().trim() : '';
 
-  // Intelligent OP Number lookup & preservation for returning patient
+  // Intelligent OP Number lookup & preservation for returning patient + unique OP generation
   var inputPhone = (data.phone || '').toString().trim();
   var inputPhoneDigits = extractDigits(inputPhone);
   var inputName = (data.fullName || data.name || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
-  var inputOp = (data.opNumber || '').toString().trim();
+  var inputOp = (data.opNumber || data.op || data.opNo || data.op_number || '').toString().trim();
+  var inputOpKey = inputOp.toLowerCase().replace(/[^a-z0-9]/g, '');
   var existingOpNumber = '';
+  var usedOpsMap = {};
+  var usedOpKeysMap = {};
+  var emptyOpTargets = [];
 
   var sheetsToCheck = [visitsSheet];
   var pSheet = ss.getSheetByName("Patients");
   if (pSheet && pSheet !== visitsSheet) sheetsToCheck.unshift(pSheet);
   var pvSheet = ss.getSheetByName("Patient_Visits");
   if (pvSheet && pvSheet !== visitsSheet && pvSheet !== pSheet) sheetsToCheck.push(pvSheet);
+  var invCheckSheet = ss.getSheetByName("Invoices");
+  if (invCheckSheet) sheetsToCheck.push(invCheckSheet);
 
-  for (var sIdx = 0; sIdx < sheetsToCheck.length && !existingOpNumber; sIdx++) {
+  for (var sIdx = 0; sIdx < sheetsToCheck.length; sIdx++) {
     var checkSheet = sheetsToCheck[sIdx];
+    var isInvCheck = (checkSheet === invCheckSheet);
     var existingRows = checkSheet.getDataRange().getValues();
     if (existingRows && existingRows.length > 1) {
       var sheetHeaders = existingRows[0].map(function(h) { return (h || '').toString().toLowerCase().trim(); });
-      var cName = getHeaderColumnIndex(sheetHeaders, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 1);
-      var cPhone = getHeaderColumnIndex(sheetHeaders, ['phone', 'mobile', 'contact', 'cell'], [], 2);
-      var cOp = getHeaderColumnIndex(sheetHeaders, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], [], -1);
+      var cName = getHeaderColumnIndex(sheetHeaders, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], isInvCheck ? 2 : 1);
+      var cPhone = getHeaderColumnIndex(sheetHeaders, ['phone', 'mobile', 'contact', 'cell'], [], isInvCheck ? 3 : 2);
+      var cOp = getHeaderColumnIndex(sheetHeaders, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+      var cIdCol = isInvCheck ? -1 : sheetHeaders.indexOf('id');
+      if (cOp === -1 && cIdCol !== -1) cOp = cIdCol;
 
       for (var r = 1; r < existingRows.length; r++) {
         var rowR = existingRows[r];
@@ -496,94 +814,161 @@ function handlePatientRegistration(ss, data) {
         var rowPhone = cPhone >= 0 && cPhone < rowR.length ? formatCellValue(rowR[cPhone]) : '';
         var rowPhoneDigits = extractDigits(rowPhone);
         var rowOp = cOp >= 0 && cOp < rowR.length ? formatCellValue(rowR[cOp]) : '';
-
-        if (!rowOp) continue;
-
-        // 1. If explicit OP number was submitted and matches this row, keep it
-        if (inputOp && rowOp && inputOp.toLowerCase() === rowOp.toLowerCase()) {
-          existingOpNumber = rowOp;
-          break;
+        var rowIdOp = (cIdCol >= 0 && cIdCol < rowR.length) ? formatCellValue(rowR[cIdCol]) : '';
+        if (!rowOp && rowIdOp) rowOp = rowIdOp;
+        if (rowOp) {
+          var ownerInfo = { name: rowName, phoneDigits: rowPhoneDigits };
+          usedOpsMap[rowOp.toLowerCase()] = ownerInfo;
+          var rKey = rowOp.toLowerCase().replace(/[^a-z0-9]/g, '');
+          if (rKey) usedOpKeysMap[rKey] = ownerInfo;
         }
 
-        // 2. Phone match (10 digits) + Full Name match (prevents collisions between family members sharing phone)
         var phoneMatches = inputPhoneDigits && rowPhoneDigits && (inputPhoneDigits === rowPhoneDigits || (inputPhoneDigits.length >= 10 && rowPhoneDigits.length >= 10 && inputPhoneDigits.slice(-10) === rowPhoneDigits.slice(-10)));
-        if (phoneMatches) {
-          var nameMatches = inputName && rowName && ((inputName === rowName) ||
-                            (inputName.indexOf(rowName) !== -1 || rowName.indexOf(inputName) !== -1));
-          if (nameMatches) {
+        var nameMatches = inputName && rowName && (inputName === rowName || inputName.indexOf(rowName) !== -1 || rowName.indexOf(inputName) !== -1);
+        var rowOpKey = rowOp ? rowOp.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        var opConflict = Boolean(inputOpKey && rowOpKey && inputOpKey !== rowOpKey && inputName !== rowName);
+        var opMatchesInput = Boolean(inputOp && rowOp && (inputOp.toLowerCase() === rowOp.toLowerCase() || (inputOpKey.length >= 2 && rowOpKey === inputOpKey)));
+        var sameCustomer = !opConflict && Boolean((phoneMatches && (nameMatches || !inputName || !rowName)) || (opMatchesInput && (!inputName || !rowName || nameMatches)));
+
+        if (sameCustomer) {
+          if (rowOp && !existingOpNumber) {
             existingOpNumber = rowOp;
-            break;
+          }
+          if (cOp >= 0 && !(cOp < rowR.length ? formatCellValue(rowR[cOp]) : '')) {
+            emptyOpTargets.push({ sheet: checkSheet, row: r + 1, col: cOp + 1 });
+          }
+          if (cIdCol >= 0 && cIdCol !== cOp && !rowIdOp) {
+            emptyOpTargets.push({ sheet: checkSheet, row: r + 1, col: cIdCol + 1 });
           }
         }
       }
     }
   }
 
-  // OP Number Resolution:
-  // 1. If explicit OP number was entered by user/staff, preserve it directly (supports custom formats and numbers)
-  if (inputOp && inputOp.length > 0) {
-    data.opNumber = inputOp;
-  } else if (existingOpNumber) {
-    // 2. If recognized registered patient, preserve their established OP number
+  // OP Number Resolution: preserve established fixed OP for returning customer, or ensure unique OP for new customer
+  if (existingOpNumber) {
     data.opNumber = existingOpNumber;
-  } else if (!data.opNumber || data.opNumber.toString().trim() === '') {
-    // 3. Auto-generate standard clinic OP number
-    var randomCode = Math.floor(1000 + Math.random() * 9000);
+  } else if (inputOp && inputOp.length > 0) {
+    var opOwner = usedOpsMap[inputOp.toLowerCase()] || (inputOpKey ? usedOpKeysMap[inputOpKey] : null);
+    var opBelongsToOther = opOwner &&
+      !(inputPhoneDigits && opOwner.phoneDigits && inputPhoneDigits.slice(-10) === opOwner.phoneDigits.slice(-10)) &&
+      !(inputName && opOwner.name && (inputName === opOwner.name || inputName.indexOf(opOwner.name) !== -1 || opOwner.name.indexOf(inputName) !== -1));
+    if (!opBelongsToOther) {
+      data.opNumber = inputOp;
+    } else {
+      data.opNumber = '';
+    }
+  }
+  if (!data.opNumber || data.opNumber.toString().trim() === '') {
     var pfx = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMM");
-    data.opNumber = 'OP-' + pfx + '-' + randomCode;
+    var baseSeq = Math.floor(1000 + Math.random() * 9000);
+    for (var attempt = 0; attempt < 50; attempt++) {
+      var cand = 'OP-' + pfx + '-' + (baseSeq + attempt);
+      if (!usedOpsMap[cand.toLowerCase()]) {
+        data.opNumber = cand;
+        break;
+      }
+    }
+    if (!data.opNumber) {
+      data.opNumber = 'OP-' + pfx + '-' + new Date().getTime().toString().slice(-5);
+    }
   } else {
     data.opNumber = data.opNumber.toString().trim();
   }
 
+  // Backfill fixed OP onto older empty-OP rows belonging to this same customer
+  for (var bt = 0; bt < emptyOpTargets.length; bt++) {
+    try {
+      emptyOpTargets[bt].sheet.getRange(emptyOpTargets[bt].row, emptyOpTargets[bt].col).setValue(data.opNumber);
+    } catch (bfErr) {}
+  }
+
   var consultation = parseFloat(data.consultationCharge) || 0;
+  var treatmentCharge = parseFloat(data.treatmentCharge) || 0;
   var xray = parseFloat(data.xrayCharge) || 0;
   var pharmacy = parseFloat(data.pharmacyCharge) || 0;
-  var total = parseFloat(data.totalAmount) || (consultation + xray + pharmacy);
+
+  var customCharges = [];
+  if (Array.isArray(data.customCharges)) {
+    customCharges = data.customCharges;
+  } else if (typeof data.customCharges === 'string' && data.customCharges.trim().length > 0) {
+    try {
+      var parsedCustom = JSON.parse(data.customCharges.trim());
+      if (Array.isArray(parsedCustom)) customCharges = parsedCustom;
+    } catch(e) {}
+  }
+  var customSum = 0;
+  for (var ci = 0; ci < customCharges.length; ci++) {
+    customSum += (parseFloat(customCharges[ci].amount) || 0);
+  }
+  data.customCharges = customCharges;
+
+  var total = parseFloat(data.totalAmount) || (consultation + treatmentCharge + xray + pharmacy + customSum);
+  var advancePayment = Math.max(0, parseFloat(data.advancePayment) || 0);
+  var rawBal = data.balanceRemaining !== undefined && data.balanceRemaining !== '' ? parseFloat(data.balanceRemaining) : NaN;
+  var balanceRemaining = !isNaN(rawBal) ? Math.max(0, rawBal) : (advancePayment > 0 ? Math.max(0, total - advancePayment) : 0);
   var paymentMode = data.paymentMode || 'Cash';
 
-  var randomSuffix = Math.floor(1000 + Math.random() * 9000);
+  var staffIntakeOnly = data.staffIntakeOnly === true || data.staffIntakeOnly === 'true' || data.skipInvoice === true || data.skipInvoice === 'true';
+  var visitStatus = (data.visitStatus || (staffIntakeOnly ? 'Pending' : 'Completed')).toString().trim();
   var datePrefix = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");
-  var invoiceNo = data.invoiceNo || ('INV-' + datePrefix + '-' + randomSuffix);
+  var visitId = (data.visitId || ('VIS-' + datePrefix + '-' + Math.floor(1000 + Math.random() * 9000))).toString().trim();
+
+  var randomSuffix = Math.floor(1000 + Math.random() * 9000);
+  var invoiceNo = staffIntakeOnly ? '' : (data.invoiceNo || ('INV-' + datePrefix + '-' + randomSuffix));
 
   var docName = (data.doctorConsulted || '').toString().trim();
   if (docName.toLowerCase().indexOf('consulting specialist') !== -1) docName = '';
 
-  // Store Invoice in Google Drive
+  var treatmentNos = parseInt(data.treatmentNos || data.nos, 10) || 1;
+  var treatmentRate = parseFloat(data.treatmentRate || data.rate) || (treatmentNos > 0 && treatmentCharge > 0 ? (treatmentCharge / treatmentNos) : treatmentCharge);
+
+  // Store Invoice in Google Drive only when not staff-only intake
   var driveResult = { fileUrl: '', downloadUrl: '', fileId: '' };
-  try {
-    var invoiceData = {
-      invoiceNo: invoiceNo,
-      timestamp: timestamp,
-      fullName: data.fullName || 'Valued Patient',
-      phone: data.phone || '',
-      address: data.address || data.email || '',
-      email: data.address || data.email || '',
-      age: data.age || data.dob || '',
-      dob: data.dob || data.age || '',
-      opNumber: data.opNumber || '',
-      gender: data.gender || '',
-      doctorConsulted: docName || 'Attending Doctor',
-      medicalHistory: data.medicalHistory || '',
-      diseaseHistory: data.drugAllergies || data.diseaseHistory || '',
-      drugAllergies: data.drugAllergies || data.diseaseHistory || '',
-      treatment: data.treatment || data.diseaseHistory || '',
-      treatmentCharge: parseFloat(data.treatmentCharge) || 0,
-      customCharges: data.customCharges || [],
-      consultationCharge: consultation,
-      xrayCharge: xray,
-      pharmacyCharge: pharmacy,
-      totalAmount: total,
-      paymentMode: paymentMode
-    };
-    driveResult = saveInvoiceToGoogleDrive(invoiceData);
-  } catch (driveErr) {
-    Logger.log("Google Drive storage notice: " + driveErr.toString());
+  var invoiceData = {
+    invoiceNo: invoiceNo,
+    timestamp: timestamp,
+    date: data.date || (timestamp.indexOf(' ') !== -1 ? timestamp.split(' ')[0] : timestamp),
+    fullName: data.fullName || data.name || 'Valued Patient',
+    phone: data.phone || '',
+    address: data.address || data.email || '',
+    email: data.address || data.email || '',
+    age: data.age || data.dob || '',
+    dob: data.dob || data.age || '',
+    opNumber: data.opNumber || '',
+    gender: data.gender || '',
+    doctorConsulted: docName || 'Attending Doctor',
+    medicalHistory: data.medicalHistory || '',
+    diseaseHistory: data.diseaseHistory || data.chiefComplaint || '',
+    chiefComplaint: data.chiefComplaint || '',
+    drugAllergies: data.drugAllergies || '',
+    treatment: data.treatment || '',
+    treatmentCharge: treatmentCharge,
+    treatmentNos: treatmentNos,
+    treatmentRate: treatmentRate,
+    customCharges: customCharges,
+    consultationCharge: consultation,
+    xrayCharge: xray,
+    pharmacyCharge: pharmacy,
+    totalAmount: total,
+    advancePayment: advancePayment,
+    balanceRemaining: balanceRemaining,
+    paymentMode: paymentMode
+  };
+  if (!staffIntakeOnly) {
+    try {
+      driveResult = saveInvoiceToGoogleDrive(invoiceData);
+    } catch (driveErr) {
+      Logger.log("Google Drive storage notice: " + driveErr.toString());
+    }
   }
 
   // 1. Append to Visits Sheet dynamically aligned with headers
   var visitRecord = {
+    visitId: visitId,
+    visitStatus: visitStatus,
     timestamp: timestamp,
-    fullName: data.fullName || '',
+    fullName: data.fullName || data.name || '',
     phone: data.phone || '',
     address: data.address || data.email || '',
     email: data.address || data.email || '',
@@ -592,64 +977,89 @@ function handlePatientRegistration(ss, data) {
     opNumber: data.opNumber || '',
     gender: data.gender || '',
     medicalHistory: data.medicalHistory || '',
-    diseaseHistory: data.drugAllergies || data.diseaseHistory || '',
-    drugAllergies: data.drugAllergies || data.diseaseHistory || '',
-    lastVisitDate: data.lastVisitDate || '',
+    diseaseHistory: data.diseaseHistory || data.chiefComplaint || '',
+    chiefComplaint: data.chiefComplaint || '',
+    drugAllergies: data.drugAllergies || '',
+    treatment: data.treatment || '',
+    treatmentCharge: treatmentCharge,
+    treatmentNos: treatmentNos,
+    treatmentRate: treatmentRate,
+    customCharges: customCharges,
+    lastVisitDate: data.lastVisitDate || data.date || timestamp,
     doctorConsulted: docName,
     consultationCharge: consultation,
     xrayCharge: xray,
     pharmacyCharge: pharmacy,
     totalAmount: total,
+    advancePayment: advancePayment,
+    balanceRemaining: balanceRemaining,
     paymentMode: paymentMode,
     invoiceNo: invoiceNo,
     driveFileUrl: driveResult.fileUrl || ''
   };
   appendVisitRowMapped(visitsSheet, visitRecord, [
     'Timestamp', 'OP Number', 'Full Name', 'Phone', 'Email', 'DOB', 'Gender', 
-    'Medical History', 'Disease History', 'Last Visit Date', 'Doctor Consulted',
+    'Medical History', 'Drug Allergies', 'Chief Complaint', 'Disease History', 'Treatment', 'Treatment Charge', 'Treatment Nos', 'Treatment Rate', 'Custom Charges', 'Last Visit Date', 'Doctor Consulted',
     'Consultation Charge', 'X-Ray Charge', 'Pharmacy Charge', 'Total Amount', 
-    'Payment Mode', 'Invoice No', 'Google Drive Invoice URL'
+    'Payment Mode', 'Invoice No', 'Google Drive Invoice URL', 'Visit ID', 'Visit Status'
   ]);
 
-  // 2. ALWAYS record in dedicated "Invoices" tab if any charges or invoice generated
-  try {
-    var invoicesSheet = getInvoicesSheet(ss);
-    invoicesSheet.appendRow([
-      invoiceNo,
-      timestamp,
-      data.fullName || '',
-      phoneStr,
-      data.doctorConsulted || '',
-      consultation.toFixed(2),
-      xray.toFixed(2),
-      pharmacy.toFixed(2),
-      total.toFixed(2),
-      paymentMode,
-      driveResult.fileUrl || ''
-    ]);
-  } catch (invErr) {
-    Logger.log("Invoices sheet logging notice: " + invErr.toString());
+  // If there is also a distinct Patients sheet separate from visitsSheet, keep it in sync
+  if (pSheet && pSheet !== visitsSheet) {
+    try {
+      appendVisitRowMapped(pSheet, visitRecord, [
+        'Timestamp', 'OP Number', 'Full Name', 'Phone', 'Email', 'DOB', 'Gender', 
+        'Medical History', 'Drug Allergies', 'Chief Complaint', 'Disease History', 'Last Visit Date', 'Doctor Consulted',
+        'Consultation Charge', 'X-Ray Charge', 'Pharmacy Charge', 'Total Amount', 
+        'Payment Mode', 'Invoice No', 'Google Drive Invoice URL', 'Visit ID', 'Visit Status'
+      ]);
+    } catch (pErr) {
+      Logger.log("Patients sheet sync notice: " + pErr.toString());
+    }
+  }
+
+  // 2. Record in dedicated "Invoices" tab only when an invoice was generated
+  if (!staffIntakeOnly) {
+    try {
+      var invoicesSheet = getInvoicesSheet(ss);
+      appendInvoiceRowMapped(invoicesSheet, invoiceData, driveResult.fileUrl || '');
+    } catch (invErr) {
+      Logger.log("Invoices sheet logging notice: " + invErr.toString());
+    }
   }
 
   return createJsonResponse({
     status: 'success',
-    message: 'Record saved successfully!',
+    message: staffIntakeOnly ? 'Patient intake saved for doctor!' : 'Record saved successfully!',
+    visitId: visitId,
+    visitStatus: visitStatus,
+    opNumber: invoiceData.opNumber,
     invoice: {
       invoiceNo: invoiceNo,
+      visitId: visitId,
+      visitStatus: visitStatus,
       timestamp: timestamp,
-      fullName: data.fullName || '',
-      phone: data.phone || '',
-      address: data.address || data.email || '',
-      email: data.address || data.email || '',
-      age: data.age || '',
-      dob: data.dob || (data.age ? (data.age + ' yrs') : ''),
-      opNumber: data.opNumber || '',
-      gender: data.gender || '',
-      doctorConsulted: data.doctorConsulted || '',
+      date: invoiceData.date,
+      fullName: invoiceData.fullName,
+      phone: invoiceData.phone,
+      address: invoiceData.address,
+      email: invoiceData.email,
+      age: invoiceData.age,
+      dob: invoiceData.dob || (data.age ? (data.age + ' yrs') : ''),
+      opNumber: invoiceData.opNumber,
+      gender: invoiceData.gender,
+      doctorConsulted: invoiceData.doctorConsulted,
+      treatment: invoiceData.treatment,
+      treatmentCharge: invoiceData.treatmentCharge,
+      treatmentNos: invoiceData.treatmentNos,
+      treatmentRate: invoiceData.treatmentRate,
+      customCharges: invoiceData.customCharges,
       consultationCharge: consultation,
       xrayCharge: xray,
       pharmacyCharge: pharmacy,
       totalAmount: total,
+      advancePayment: advancePayment,
+      balanceRemaining: balanceRemaining,
       paymentMode: paymentMode,
       driveFileUrl: driveResult.fileUrl || '',
       driveDownloadUrl: driveResult.downloadUrl || ''
@@ -658,15 +1068,359 @@ function handlePatientRegistration(ss, data) {
 }
 
 /**
+ * Updates an existing visit row in Patients/Visits sheet by visitId, invoiceNo, or pending patient identity.
+ * Returns true if an existing row was updated.
+ */
+function updateVisitRowInSheets(ss, matchInfo, patchFields) {
+  var visitsSheet = getVisitsSheet(ss);
+  var targetSheets = [visitsSheet];
+  var pSheet = ss.getSheetByName("Patients");
+  if (pSheet && pSheet !== visitsSheet) targetSheets.push(pSheet);
+  var pvSheet = ss.getSheetByName("Patient_Visits");
+  if (pvSheet && pvSheet !== visitsSheet && pvSheet !== pSheet) targetSheets.push(pvSheet);
+
+  var targetVisitId = (matchInfo.visitId || '').toString().trim().toLowerCase();
+  var targetInvNo = (matchInfo.invoiceNo || '').toString().trim().toLowerCase().replace(/^inv-/, '');
+  var targetOp = (matchInfo.opNumber || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  var targetPhone = extractDigits(matchInfo.phone || '');
+  var targetPhone10 = targetPhone.length >= 10 ? targetPhone.slice(-10) : targetPhone;
+  var targetName = (matchInfo.fullName || matchInfo.name || '').toString().toLowerCase().replace(/\s+/g, ' ').trim();
+
+  var updatedAny = false;
+
+  for (var sIdx = 0; sIdx < targetSheets.length; sIdx++) {
+    var sh = targetSheets[sIdx];
+    var rows = sh.getDataRange().getValues();
+    if (!rows || rows.length <= 1) continue;
+
+    var headersLower = [];
+    for (var hc = 0; hc < rows[0].length; hc++) {
+      headersLower.push((rows[0][hc] || '').toString().toLowerCase().trim());
+    }
+
+    var colVisitId = getHeaderColumnIndex(headersLower, ['visit id', 'visitid'], [], -1);
+    var colStatus = getHeaderColumnIndex(headersLower, ['visit status', 'status'], [], -1);
+    var colInv = getHeaderColumnIndex(headersLower, ['invoice no', 'invoice number', 'invoice'], ['drive', 'url', 'file'], -1);
+    var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+    var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], -1);
+    var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], -1);
+
+    var foundRowIdx = -1;
+    // Pass 1: exact visitId or invoiceNo match
+    for (var r = rows.length - 1; r >= 1; r--) {
+      var rVid = colVisitId >= 0 ? formatCellValue(rows[r][colVisitId]).toLowerCase() : '';
+      var rInv = colInv >= 0 ? formatCellValue(rows[r][colInv]).toLowerCase().replace(/^inv-/, '') : '';
+      if (targetVisitId && rVid && rVid === targetVisitId) {
+        foundRowIdx = r + 1;
+        break;
+      }
+      if (targetInvNo && rInv && rInv === targetInvNo) {
+        foundRowIdx = r + 1;
+        break;
+      }
+    }
+
+    // Pass 2: fallback to latest pending/matching patient row
+    if (foundRowIdx === -1) {
+      for (var r2 = rows.length - 1; r2 >= 1; r2--) {
+        var rOp = colOp >= 0 ? formatCellValue(rows[r2][colOp]).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        var rPh = colPhone >= 0 ? extractDigits(formatCellValue(rows[r2][colPhone])) : '';
+        var rPh10 = rPh.length >= 10 ? rPh.slice(-10) : rPh;
+        var rNm = colName >= 0 ? formatCellValue(rows[r2][colName]).toLowerCase().replace(/\s+/g, ' ').trim() : '';
+        var rSt = colStatus >= 0 ? formatCellValue(rows[r2][colStatus]).toLowerCase() : '';
+
+        var opMatch = targetOp.length >= 2 && rOp.length >= 2 && targetOp === rOp;
+        var phMatch = targetPhone10.length >= 10 && rPh10.length >= 10 && targetPhone10 === rPh10;
+        var nmMatch = targetName && rNm && (targetName === rNm || targetName.indexOf(rNm) !== -1 || rNm.indexOf(targetName) !== -1);
+
+        if (opMatch || (phMatch && (nmMatch || !targetName || !rNm))) {
+          if (rSt === 'pending' || foundRowIdx === -1) {
+            foundRowIdx = r2 + 1;
+            if (rSt === 'pending') break;
+          }
+        }
+      }
+    }
+
+    if (foundRowIdx === -1) continue;
+
+    var customStr = Array.isArray(patchFields.customCharges)
+      ? JSON.stringify(patchFields.customCharges)
+      : (patchFields.customCharges ? patchFields.customCharges.toString() : '');
+
+    for (var c = 0; c < headersLower.length; c++) {
+      var h = headersLower[c];
+      if (patchFields.visitId !== undefined && (h.indexOf('visit id') !== -1 || h === 'visitid')) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.visitId);
+      } else if (patchFields.visitStatus !== undefined && (h.indexOf('visit status') !== -1 || h === 'status')) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.visitStatus);
+      } else if (patchFields.doctorConsulted !== undefined && h.indexOf('doctor') !== -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.doctorConsulted);
+      } else if (patchFields.chiefComplaint !== undefined && (h.indexOf('chief') !== -1 || h.indexOf('complaint') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.chiefComplaint);
+      } else if (patchFields.diseaseHistory !== undefined && h.indexOf('disease') !== -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.diseaseHistory);
+      } else if (patchFields.treatmentCharge !== undefined && (h.indexOf('treatment charge') !== -1 || h.indexOf('procedure charge') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.treatmentCharge) || 0).toFixed(2));
+      } else if (patchFields.treatmentNos !== undefined && (h.indexOf('treatment nos') !== -1 || h.indexOf('nos') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue((patchFields.treatmentNos || 1).toString());
+      } else if (patchFields.treatmentRate !== undefined && (h.indexOf('treatment rate') !== -1 || h.indexOf('rate') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.treatmentRate) || 0).toFixed(2));
+      } else if (patchFields.treatment !== undefined && (h.indexOf('treatment') !== -1 || h.indexOf('procedure') !== -1) && h.indexOf('charge') === -1 && h.indexOf('nos') === -1 && h.indexOf('rate') === -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.treatment);
+      } else if (patchFields.consultationCharge !== undefined && h.indexOf('consult') !== -1 && h.indexOf('doctor') === -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.consultationCharge) || 0).toFixed(2));
+      } else if (patchFields.xrayCharge !== undefined && (h.indexOf('xray') !== -1 || h.indexOf('x-ray') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.xrayCharge) || 0).toFixed(2));
+      } else if (patchFields.pharmacyCharge !== undefined && (h.indexOf('pharm') !== -1 || h.indexOf('medicin') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.pharmacyCharge) || 0).toFixed(2));
+      } else if (patchFields.customCharges !== undefined && (h.indexOf('custom') !== -1 || h.indexOf('extra') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue(customStr);
+      } else if (patchFields.advancePayment !== undefined && h.indexOf('advance') !== -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.advancePayment) || 0).toFixed(2));
+      } else if (patchFields.balanceRemaining !== undefined && h.indexOf('balance') !== -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.balanceRemaining) || 0).toFixed(2));
+      } else if (patchFields.totalAmount !== undefined && (h.indexOf('total') !== -1 || h.indexOf('amount') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue((parseFloat(patchFields.totalAmount) || 0).toFixed(2));
+      } else if (patchFields.paymentMode !== undefined && (h.indexOf('payment') !== -1 || h.indexOf('mode') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.paymentMode);
+      } else if (patchFields.invoiceNo !== undefined && h.indexOf('invoice') !== -1 && h.indexOf('drive') === -1 && h.indexOf('url') === -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.invoiceNo);
+      } else if (patchFields.driveFileUrl !== undefined && (h.indexOf('drive') !== -1 || h.indexOf('url') !== -1 || h.indexOf('file') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.driveFileUrl);
+      }
+    }
+    updatedAny = true;
+  }
+
+  return updatedAny;
+}
+
+/**
+ * Doctor enters treatment details & billing for a patient visit and generates invoice
+ */
+function handleCompletePatientTreatment(ss, data) {
+  var timestamp = data.timestamp || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
+  var consultation = parseFloat(data.consultationCharge) || 0;
+  var treatmentCharge = parseFloat(data.treatmentCharge) || 0;
+  var xray = parseFloat(data.xrayCharge) || 0;
+  var pharmacy = parseFloat(data.pharmacyCharge) || 0;
+
+  var customCharges = [];
+  if (Array.isArray(data.customCharges)) {
+    customCharges = data.customCharges;
+  } else if (typeof data.customCharges === 'string' && data.customCharges.trim().length > 0) {
+    try {
+      var parsedCustom = JSON.parse(data.customCharges.trim());
+      if (Array.isArray(parsedCustom)) customCharges = parsedCustom;
+    } catch (e) {}
+  }
+  var customSum = 0;
+  for (var ci = 0; ci < customCharges.length; ci++) {
+    customSum += (parseFloat(customCharges[ci].amount) || 0);
+  }
+
+  var total = parseFloat(data.totalAmount) || (consultation + treatmentCharge + xray + pharmacy + customSum);
+  var advancePayment = Math.max(0, parseFloat(data.advancePayment) || 0);
+  var rawBal = data.balanceRemaining !== undefined && data.balanceRemaining !== '' ? parseFloat(data.balanceRemaining) : NaN;
+  var balanceRemaining = !isNaN(rawBal) ? Math.max(0, rawBal) : (advancePayment > 0 ? Math.max(0, total - advancePayment) : 0);
+  var paymentMode = data.paymentMode || 'Cash';
+
+  var datePrefix = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");
+  var randomSuffix = Math.floor(1000 + Math.random() * 9000);
+  var invoiceNo = data.invoiceNo || ('INV-' + datePrefix + '-' + randomSuffix);
+  var visitId = (data.visitId || ('VIS-' + datePrefix + '-' + Math.floor(1000 + Math.random() * 9000))).toString().trim();
+  var visitStatus = (data.visitStatus || 'Invoice Generated').toString().trim();
+
+  var doc = (data.doctorConsulted || '').toString().trim();
+  if (doc.toLowerCase().indexOf('consulting specialist') !== -1) doc = '';
+  var treatmentNos = parseInt(data.treatmentNos || data.nos, 10) || 1;
+  var treatmentRate = parseFloat(data.treatmentRate || data.rate) || (treatmentNos > 0 && treatmentCharge > 0 ? (treatmentCharge / treatmentNos) : treatmentCharge);
+
+  var invoiceData = {
+    invoiceNo: invoiceNo,
+    timestamp: timestamp,
+    date: data.date || (timestamp.indexOf(' ') !== -1 ? timestamp.split(' ')[0] : timestamp),
+    opNumber: (data.opNumber || '').toString().trim(),
+    fullName: data.fullName || data.patientName || data.name || 'Valued Patient',
+    phone: (data.phone || '').toString().trim(),
+    address: data.address || data.email || '',
+    email: data.email || data.address || '',
+    dob: data.dob || data.age || '',
+    age: data.age || data.dob || '',
+    gender: data.gender || '',
+    doctorConsulted: doc || 'Attending Doctor',
+    treatment: data.treatment || data.diseaseHistory || '',
+    treatmentCharge: treatmentCharge,
+    treatmentNos: treatmentNos,
+    treatmentRate: treatmentRate,
+    customCharges: customCharges,
+    consultationCharge: consultation,
+    xrayCharge: xray,
+    pharmacyCharge: pharmacy,
+    totalAmount: total,
+    advancePayment: advancePayment,
+    balanceRemaining: balanceRemaining,
+    paymentMode: paymentMode
+  };
+
+  var driveResult = { fileUrl: '', downloadUrl: '', fileId: '' };
+  try {
+    driveResult = saveInvoiceToGoogleDrive(invoiceData);
+  } catch (driveErr) {
+    Logger.log("Drive error: " + driveErr.toString());
+  }
+
+  try {
+    var invoicesSheet = getInvoicesSheet(ss);
+    appendInvoiceRowMapped(invoicesSheet, invoiceData, driveResult.fileUrl || '');
+  } catch (invErr) {
+    Logger.log("Invoices sheet error: " + invErr.toString());
+  }
+
+  var updated = updateVisitRowInSheets(
+    ss,
+    {
+      visitId: visitId,
+      invoiceNo: invoiceNo,
+      opNumber: invoiceData.opNumber,
+      phone: invoiceData.phone,
+      fullName: invoiceData.fullName
+    },
+    {
+      visitId: visitId,
+      visitStatus: visitStatus,
+      doctorConsulted: invoiceData.doctorConsulted,
+      chiefComplaint: data.chiefComplaint || '',
+      diseaseHistory: data.diseaseHistory || invoiceData.treatment,
+      treatment: invoiceData.treatment,
+      treatmentCharge: treatmentCharge,
+      treatmentNos: treatmentNos,
+      treatmentRate: treatmentRate,
+      customCharges: customCharges,
+      consultationCharge: consultation,
+      xrayCharge: xray,
+      pharmacyCharge: pharmacy,
+      totalAmount: total,
+      advancePayment: advancePayment,
+      balanceRemaining: balanceRemaining,
+      paymentMode: paymentMode,
+      invoiceNo: invoiceNo,
+      driveFileUrl: driveResult.fileUrl || ''
+    }
+  );
+
+  if (!updated) {
+    var visitsSheet = getVisitsSheet(ss);
+    appendVisitRowMapped(visitsSheet, {
+      ...invoiceData,
+      visitId: visitId,
+      visitStatus: visitStatus,
+      chiefComplaint: data.chiefComplaint || '',
+      diseaseHistory: data.diseaseHistory || invoiceData.treatment,
+      medicalHistory: data.medicalHistory || '',
+      drugAllergies: data.drugAllergies || '',
+      lastVisitDate: data.date || timestamp,
+      driveFileUrl: driveResult.fileUrl || ''
+    }, [
+      'Timestamp', 'OP Number', 'Full Name', 'Phone', 'Email', 'DOB', 'Gender',
+      'Medical History', 'Drug Allergies', 'Chief Complaint', 'Disease History',
+      'Treatment', 'Treatment Charge', 'Treatment Nos', 'Treatment Rate', 'Custom Charges',
+      'Last Visit Date', 'Doctor Consulted', 'Consultation Charge', 'X-Ray Charge',
+      'Pharmacy Charge', 'Total Amount', 'Payment Mode', 'Invoice No',
+      'Google Drive Invoice URL', 'Visit ID', 'Visit Status'
+    ]);
+  }
+
+  return createJsonResponse({
+    status: 'success',
+    message: 'Treatment saved and invoice generated!',
+    visitId: visitId,
+    visitStatus: visitStatus,
+    invoice: {
+      invoiceNo: invoiceNo,
+      visitId: visitId,
+      visitStatus: visitStatus,
+      timestamp: timestamp,
+      date: invoiceData.date,
+      opNumber: invoiceData.opNumber,
+      fullName: invoiceData.fullName,
+      patientName: invoiceData.fullName,
+      phone: invoiceData.phone,
+      address: invoiceData.address,
+      email: invoiceData.email,
+      doctorConsulted: invoiceData.doctorConsulted,
+      treatment: invoiceData.treatment,
+      treatmentCharge: invoiceData.treatmentCharge,
+      treatmentNos: invoiceData.treatmentNos,
+      treatmentRate: invoiceData.treatmentRate,
+      customCharges: invoiceData.customCharges,
+      consultationCharge: consultation,
+      xrayCharge: xray,
+      pharmacyCharge: pharmacy,
+      totalAmount: total,
+      advancePayment: advancePayment,
+      balanceRemaining: balanceRemaining,
+      paymentMode: paymentMode,
+      driveFileUrl: driveResult.fileUrl || '',
+      driveDownloadUrl: driveResult.downloadUrl || ''
+    }
+  });
+}
+
+/**
+ * Doctor marks a patient visit as Completed (or updates visitStatus)
+ */
+function handleUpdatePatientVisitStatus(ss, data) {
+  var visitStatus = (data.visitStatus || data.status || 'Completed').toString().trim();
+  var updated = updateVisitRowInSheets(
+    ss,
+    {
+      visitId: data.visitId || '',
+      invoiceNo: data.invoiceNo || '',
+      opNumber: data.opNumber || '',
+      phone: data.phone || '',
+      fullName: data.fullName || data.patientName || data.name || ''
+    },
+    {
+      visitStatus: visitStatus
+    }
+  );
+  return createJsonResponse({
+    status: 'success',
+    updated: updated,
+    visitStatus: visitStatus,
+    message: updated ? ('Visit marked as ' + visitStatus) : 'Updated locally'
+  });
+}
+
+/**
  * Handle On-Demand Invoice Generation (e.g. from search page)
  */
 function handleGenerateInvoice(ss, data) {
   var timestamp = data.timestamp || Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
-  var phoneStr = data.phone ? "'" + data.phone.toString().trim() : '';
   var consultation = parseFloat(data.consultationCharge) || 0;
+  var treatmentCharge = parseFloat(data.treatmentCharge) || 0;
   var xray = parseFloat(data.xrayCharge) || 0;
   var pharmacy = parseFloat(data.pharmacyCharge) || 0;
-  var total = parseFloat(data.totalAmount) || (consultation + xray + pharmacy);
+
+  var customCharges = [];
+  if (Array.isArray(data.customCharges)) {
+    customCharges = data.customCharges;
+  } else if (typeof data.customCharges === 'string' && data.customCharges.trim().length > 0) {
+    try {
+      var parsedCustom = JSON.parse(data.customCharges.trim());
+      if (Array.isArray(parsedCustom)) customCharges = parsedCustom;
+    } catch(e) {}
+  }
+  var customSum = 0;
+  for (var ci = 0; ci < customCharges.length; ci++) {
+    customSum += (parseFloat(customCharges[ci].amount) || 0);
+  }
+  var total = parseFloat(data.totalAmount) || (consultation + treatmentCharge + xray + pharmacy + customSum);
+  var advancePayment = Math.max(0, parseFloat(data.advancePayment) || 0);
+  var rawBal = data.balanceRemaining !== undefined && data.balanceRemaining !== '' ? parseFloat(data.balanceRemaining) : NaN;
+  var balanceRemaining = !isNaN(rawBal) ? Math.max(0, rawBal) : (advancePayment > 0 ? Math.max(0, total - advancePayment) : 0);
   var paymentMode = data.paymentMode || 'Cash';
 
   var randomSuffix = Math.floor(1000 + Math.random() * 9000);
@@ -676,38 +1430,40 @@ function handleGenerateInvoice(ss, data) {
   var doc = (data.doctorConsulted || '').toString().trim();
   if (doc.toLowerCase().indexOf('consulting specialist') !== -1) doc = '';
 
+  var treatmentNos = parseInt(data.treatmentNos || data.nos, 10) || 1;
+  var treatmentRate = parseFloat(data.treatmentRate || data.rate) || (treatmentNos > 0 && treatmentCharge > 0 ? (treatmentCharge / treatmentNos) : treatmentCharge);
+
   var invoiceData = {
     invoiceNo: invoiceNo,
     timestamp: timestamp,
-    fullName: data.fullName || data.patientName || 'Valued Patient',
-    phone: data.phone || '',
-    email: data.email || '',
-    dob: data.dob || '',
+    date: data.date || (timestamp.indexOf(' ') !== -1 ? timestamp.split(' ')[0] : timestamp),
+    opNumber: (data.opNumber || '').toString().trim(),
+    fullName: data.fullName || data.patientName || data.name || 'Valued Patient',
+    phone: (data.phone || '').toString().trim(),
+    address: data.address || data.email || '',
+    email: data.email || data.address || '',
+    dob: data.dob || data.age || '',
+    age: data.age || data.dob || '',
     gender: data.gender || '',
     doctorConsulted: doc || 'Attending Doctor',
+    treatment: data.treatment || data.diseaseHistory || '',
+    treatmentCharge: treatmentCharge,
+    treatmentNos: treatmentNos,
+    treatmentRate: treatmentRate,
+    customCharges: customCharges,
     consultationCharge: consultation,
     xrayCharge: xray,
     pharmacyCharge: pharmacy,
     totalAmount: total,
+    advancePayment: advancePayment,
+    balanceRemaining: balanceRemaining,
     paymentMode: paymentMode
   };
 
   var driveResult = saveInvoiceToGoogleDrive(invoiceData);
 
   var invoicesSheet = getInvoicesSheet(ss);
-  invoicesSheet.appendRow([
-    invoiceNo,
-    timestamp,
-    invoiceData.fullName,
-    phoneStr,
-    invoiceData.doctorConsulted,
-    consultation.toFixed(2),
-    xray.toFixed(2),
-    pharmacy.toFixed(2),
-    total.toFixed(2),
-    paymentMode,
-    driveResult.fileUrl || ''
-  ]);
+  appendInvoiceRowMapped(invoicesSheet, invoiceData, driveResult.fileUrl || '');
 
   return createJsonResponse({
     status: 'success',
@@ -715,14 +1471,25 @@ function handleGenerateInvoice(ss, data) {
     invoice: {
       invoiceNo: invoiceNo,
       timestamp: timestamp,
+      date: invoiceData.date,
+      opNumber: invoiceData.opNumber,
       fullName: invoiceData.fullName,
-      phone: data.phone || '',
-      email: data.email || '',
+      patientName: invoiceData.fullName,
+      phone: invoiceData.phone,
+      address: invoiceData.address,
+      email: invoiceData.email,
       doctorConsulted: invoiceData.doctorConsulted,
+      treatment: invoiceData.treatment,
+      treatmentCharge: invoiceData.treatmentCharge,
+      treatmentNos: invoiceData.treatmentNos,
+      treatmentRate: invoiceData.treatmentRate,
+      customCharges: invoiceData.customCharges,
       consultationCharge: consultation,
       xrayCharge: xray,
       pharmacyCharge: pharmacy,
       totalAmount: total,
+      advancePayment: advancePayment,
+      balanceRemaining: balanceRemaining,
       paymentMode: paymentMode,
       driveFileUrl: driveResult.fileUrl || '',
       driveDownloadUrl: driveResult.downloadUrl || ''
@@ -1118,12 +1885,22 @@ function buildInvoiceHtml(inv) {
       var xAmt = parseFloat(inv.xrayCharge) || 0;
       var pAmt = parseFloat(inv.pharmacyCharge) || 0;
       var customs = Array.isArray(inv.customCharges) ? inv.customCharges : [];
-
-      if (cAmt > 0 || (tAmt === 0 && xAmt === 0 && pAmt === 0 && customs.length === 0)) {
-        rows += '<tr><td>' + (idx++) + '</td><td>Doctor Consultation Charge</td><td class="amount">' + cAmt.toFixed(2) + '</td></tr>';
+      var customSum = 0;
+      for (var k = 0; k < customs.length; k++) {
+        customSum += (parseFloat(customs[k].amount) || 0);
       }
-      if (tAmt > 0) {
+      var tot = parseFloat(inv.totalAmount) || (cAmt + tAmt + xAmt + pAmt + customSum);
+
+      if (tAmt === 0 && inv.treatment && inv.treatment.trim().length > 0) {
+        var remainder = tot - (cAmt + xAmt + pAmt + customSum);
+        if (remainder > 0) tAmt = remainder;
+      }
+
+      if (inv.treatment && (tAmt > 0 || (cAmt === 0 && xAmt === 0 && pAmt === 0 && customs.length === 0))) {
         rows += '<tr><td>' + (idx++) + '</td><td>Dental Treatment: ' + (inv.treatment || 'Clinical Procedure') + '</td><td class="amount">' + tAmt.toFixed(2) + '</td></tr>';
+      }
+      if (cAmt > 0) {
+        rows += '<tr><td>' + (idx++) + '</td><td>Doctor Consultation Charge</td><td class="amount">' + cAmt.toFixed(2) + '</td></tr>';
       }
       if (xAmt > 0) {
         rows += '<tr><td>' + (idx++) + '</td><td>X-Ray Examination Charge</td><td class="amount">' + xAmt.toFixed(2) + '</td></tr>';
@@ -1133,9 +1910,18 @@ function buildInvoiceHtml(inv) {
       }
       for (var k = 0; k < customs.length; k++) {
         var c = customs[k];
-        rows += '<tr><td>' + (idx++) + '</td><td>' + (c.title || 'Custom Charge') + '</td><td class="amount">' + (parseFloat(c.amount) || 0).toFixed(2) + '</td></tr>';
+        rows += '<tr><td>' + (idx++) + '</td><td>Extra Charge: ' + (c.title || 'Custom Charge') + '</td><td class="amount">' + (parseFloat(c.amount) || 0).toFixed(2) + '</td></tr>';
       }
-      rows += '<tr class="total-row"><td colspan="2" style="text-align:right;">Total Amount Due:</td><td class="amount">' + parseFloat(inv.totalAmount).toFixed(2) + '</td></tr>';
+      if (!rows) {
+        rows += '<tr><td>' + (idx++) + '</td><td>Dental Consultation & Services</td><td class="amount">' + tot.toFixed(2) + '</td></tr>';
+      }
+      rows += '<tr class="total-row"><td colspan="2" style="text-align:right;">Total Amount Due:</td><td class="amount">' + tot.toFixed(2) + '</td></tr>';
+      var advAmt = parseFloat(inv.advancePayment) || 0;
+      var balAmt = parseFloat(inv.balanceRemaining) || 0;
+      if (advAmt > 0 || balAmt > 0) {
+        rows += '<tr class="total-row"><td colspan="2" style="text-align:right;">Advance Paid Rs:</td><td class="amount">' + advAmt.toFixed(2) + '</td></tr>';
+        rows += '<tr class="total-row"><td colspan="2" style="text-align:right;">Balance Remaining Rs:</td><td class="amount">' + balAmt.toFixed(2) + '</td></tr>';
+      }
       return rows;
     })() +
     '  </tbody>' +
@@ -1239,7 +2025,7 @@ function doGet(e) {
     }
 
     // 2. Search Patient Records & All Past Invoices
-    if (action === 'search') {
+    if (action === 'search' || action === 'searchPatients') {
       return handleSearchPatient(ss, e.parameter);
     }
 
@@ -1271,6 +2057,11 @@ function doGet(e) {
     // 8. Get Accounts & Financial Revenue
     if (action === 'getAccounts') {
       return handleGetAccounts(ss, e.parameter);
+    }
+
+    // 9. Register Patient (GET fallback)
+    if (action === 'registerPatient' || action === 'addPatient') {
+      return handlePatientRegistration(ss, e.parameter);
     }
 
     return createJsonResponse({ status: 'error', message: 'Invalid action parameter' });
@@ -1385,9 +2176,14 @@ function handleGetAppointments(ss, params) {
  * Handle Patient Search with both Visit History & All Recorded Invoices
  */
 function handleSearchPatient(ss, params) {
-  var query = (params.query || '').toString().trim();
+  var query = (params.query || params.q || '').toString().trim();
   var isWildcard = (!query || query === '*' || query === 'all');
 
+  try {
+    ensurePatientsOpNumbers(ss);
+  } catch (opInitErr) {
+    Logger.log("ensurePatientsOpNumbers search notice: " + opInitErr.toString());
+  }
   var visitsSheet = getVisitsSheet(ss);
   var visitData = visitsSheet.getDataRange().getValues();
 
@@ -1397,6 +2193,8 @@ function handleSearchPatient(ss, params) {
   var visits = [];
   var matchedPhones = {};
   var matchedNames = {};
+  var matchedOps = {};
+  var queryOpClean = queryLower.replace(/[^a-z0-9]/g, '');
 
   if (visitData && visitData.length > 1) {
     // Dynamic header column map
@@ -1409,21 +2207,35 @@ function handleSearchPatient(ss, params) {
     var colTimestamp = getHeaderColumnIndex(headersLower, ['time'], [], 0);
     var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name'], ['doctor', 'dentist'], 1);
     var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact'], [], 2);
+    var colAddress = getHeaderColumnIndex(headersLower, ['address', 'place', 'location', 'city'], [], -1);
     var colEmail = getHeaderColumnIndex(headersLower, ['email', 'mail'], [], 3);
     var colDob = getHeaderColumnIndex(headersLower, ['dob', 'birth', 'age'], [], 4);
     var colGender = getHeaderColumnIndex(headersLower, ['gender', 'sex'], [], 5);
     var colMedical = getHeaderColumnIndex(headersLower, ['medical'], [], 6);
+    var colAllergies = getHeaderColumnIndex(headersLower, ['allerg', 'drug'], [], -1);
+    var colChief = getHeaderColumnIndex(headersLower, ['chief', 'complaint'], [], -1);
     var colDisease = getHeaderColumnIndex(headersLower, ['disease'], [], 7);
+    var colVisitId = getHeaderColumnIndex(headersLower, ['visit id', 'visitid'], [], -1);
+    var colVisitStatus = getHeaderColumnIndex(headersLower, ['visit status', 'status'], [], -1);
     var colLastVisit = getHeaderColumnIndex(headersLower, ['last visit', 'lastvisit'], [], 8);
     var colDoctor = getHeaderColumnIndex(headersLower, ['doctor', 'consulted', 'dentist'], ['charge', 'fee', 'amount'], 9);
+    var colTreatment = getHeaderColumnIndex(headersLower, ['treatment name', 'treatment procedure', 'treatment'], ['charge', 'rate', 'cost', 'fee', 'amount', 'nos'], -1);
+    var colTreatmentCharge = getHeaderColumnIndex(headersLower, ['treatment charge', 'procedure charge', 'treatment fee'], [], -1);
+    var colTreatmentNos = getHeaderColumnIndex(headersLower, ['treatment nos', 'nos', 'qty'], [], -1);
+    var colTreatmentRate = getHeaderColumnIndex(headersLower, ['treatment rate', 'rate'], [], -1);
     var colConsult = getHeaderColumnIndex(headersLower, ['consultation charge', 'consult charge', 'consultation fee', 'consult fee', 'consultation', 'consult'], ['doctor', 'dentist', 'specialist'], 10);
     var colXray = getHeaderColumnIndex(headersLower, ['xray', 'x-ray'], [], 11);
     var colPharm = getHeaderColumnIndex(headersLower, ['pharm', 'medicin'], [], 12);
+    var colCustom = getHeaderColumnIndex(headersLower, ['custom charges', 'custom', 'extra'], [], -1);
     var colTotal = getHeaderColumnIndex(headersLower, ['total amount', 'total', 'amount'], [], 13);
+    var colAdvance = getHeaderColumnIndex(headersLower, ['advance payment', 'advance paid', 'advance'], [], -1);
+    var colBalance = getHeaderColumnIndex(headersLower, ['balance remaining', 'balance due', 'balance'], [], -1);
     var colPayment = getHeaderColumnIndex(headersLower, ['payment', 'mode'], [], 14);
     var colInvoice = getHeaderColumnIndex(headersLower, ['invoice no', 'invoice number', 'invoice'], ['drive', 'url', 'file'], 15);
     var colDrive = getHeaderColumnIndex(headersLower, ['drive', 'url', 'link', 'file'], [], 16);
-    var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], [], -1);
+    var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+    var colIdFallback = headersLower.indexOf('id');
+    if (colOp === -1) colOp = colIdFallback;
 
     var getRowVal = function(row, colIdx) {
       if (colIdx >= 0 && colIdx < row.length) {
@@ -1443,7 +2255,10 @@ function handleSearchPatient(ss, params) {
       var email = getRowVal(row, colEmail).toLowerCase();
       var invNo = getRowVal(row, colInvoice).toLowerCase();
       var docName = getRowVal(row, colDoctor).toLowerCase();
-      var opVal = colOp !== -1 ? getRowVal(row, colOp).toLowerCase().trim() : '';
+      var rowOpVal = colOp !== -1 ? getRowVal(row, colOp) : '';
+      if (!rowOpVal && colIdFallback !== -1 && colIdFallback !== colOp) rowOpVal = getRowVal(row, colIdFallback);
+      var opVal = rowOpVal.toLowerCase().trim();
+      var opClean = opVal.replace(/[^a-z0-9]/g, '');
 
       var matched = isWildcard;
       if (!matched) {
@@ -1451,15 +2266,16 @@ function handleSearchPatient(ss, params) {
         else if (phoneLower && phoneLower.indexOf(queryLower) !== -1) matched = true;
         else if (queryDigits.length >= 4 && phoneDigits && (phoneDigits.indexOf(queryDigits) !== -1 || queryDigits.indexOf(phoneDigits) !== -1)) matched = true;
         else if (queryDigits10.length >= 4 && phoneDigits && (phoneDigits.indexOf(queryDigits10) !== -1 || queryDigits10.indexOf(phoneDigits) !== -1)) matched = true;
-        else if (opVal && (opVal.indexOf(queryLower) !== -1 || queryLower.indexOf(opVal) !== -1)) matched = true;
+        else if (opVal && (opVal.indexOf(queryLower) !== -1 || queryLower.indexOf(opVal) !== -1 || (queryOpClean.length >= 2 && opClean.length >= 2 && (opClean.indexOf(queryOpClean) !== -1 || queryOpClean.indexOf(opClean) !== -1)))) matched = true;
         else if (invNo && (invNo.indexOf(queryLower) !== -1 || queryLower.indexOf(invNo) !== -1)) matched = true;
         else if (email && email.indexOf(queryLower) !== -1) matched = true;
         else if (docName && docName.indexOf(queryLower) !== -1) matched = true;
       }
 
       if (matched) {
-        matchedPhones[phoneDigits] = true;
-        matchedNames[name] = true;
+        if (phoneDigits) matchedPhones[phoneDigits] = true;
+        if (name) matchedNames[name] = true;
+        if (opVal) matchedOps[opVal] = true;
 
         var docVal = getRowVal(row, colDoctor);
         if (docVal.toLowerCase().indexOf('consulting specialist') !== -1) docVal = '';
@@ -1476,25 +2292,67 @@ function handleSearchPatient(ss, params) {
         var pMode = getRowVal(row, colPayment) || 'Cash';
         var invNoVal = getRowVal(row, colInvoice);
         var dUrl = getRowVal(row, colDrive);
+        var tDesc = colTreatment >= 0 ? getRowVal(row, colTreatment) : getRowVal(row, colDisease);
+        var tCharge = colTreatmentCharge >= 0 ? (parseFloat(getRowVal(row, colTreatmentCharge)) || 0) : 0;
+        var tNos = colTreatmentNos >= 0 ? (parseInt(getRowVal(row, colTreatmentNos), 10) || 1) : 1;
+        var tRate = colTreatmentRate >= 0 ? (parseFloat(getRowVal(row, colTreatmentRate)) || 0) : (tNos > 0 && tCharge > 0 ? (tCharge / tNos) : tCharge);
+        var rawCustomStr = colCustom >= 0 ? getRowVal(row, colCustom) : '';
+        var parsedCustomList = [];
+        if (rawCustomStr) {
+          try {
+            parsedCustomList = JSON.parse(rawCustomStr);
+          } catch(e) {}
+        }
+        var customSum = 0;
+        for (var cs = 0; cs < parsedCustomList.length; cs++) {
+          customSum += (parseFloat(parsedCustomList[cs].amount) || 0);
+        }
+        var numTot = parseFloat(tot) || ((parseFloat(consult) || 0) + (parseFloat(xray) || 0) + (parseFloat(pharm) || 0) + tCharge + customSum);
+        var otherKnown = (parseFloat(consult) || 0) + (parseFloat(xray) || 0) + (parseFloat(pharm) || 0) + customSum;
+        if (otherKnown >= numTot) {
+          tCharge = 0;
+        } else {
+          tCharge = numTot - otherKnown;
+        }
+        tRate = tNos > 0 && tCharge > 0 ? (tCharge / tNos) : tCharge;
+
+        var rowAddrVal = (colAddress >= 0 ? getRowVal(row, colAddress) : '') || getRowVal(row, colEmail);
+        var rowEmailVal = getRowVal(row, colEmail) || rowAddrVal;
+        var rowVisitId = colVisitId >= 0 ? getRowVal(row, colVisitId) : '';
+        var rowVisitStatus = colVisitStatus >= 0 ? getRowVal(row, colVisitStatus) : '';
+        if (!rowVisitStatus) {
+          rowVisitStatus = (!invNoVal && numTot <= 0 && rowVisitId) ? 'Pending' : 'Completed';
+        }
 
         visits.push({
+          visitId: rowVisitId,
+          visitStatus: rowVisitStatus,
           timestamp: getRowVal(row, colTimestamp),
           fullName: getRowVal(row, colName),
           phone: rawPhone,
-          email: getRowVal(row, colEmail),
-          address: getRowVal(row, colEmail),
+          email: rowEmailVal,
+          address: rowAddrVal,
           dob: getRowVal(row, colDob),
           age: getRowVal(row, colDob),
-          opNumber: colOp !== -1 ? getRowVal(row, colOp) : '',
+          opNumber: rowOpVal,
           gender: getRowVal(row, colGender),
           medicalHistory: getRowVal(row, colMedical),
+          drugAllergies: colAllergies >= 0 ? getRowVal(row, colAllergies) : '',
+          chiefComplaint: colChief >= 0 ? getRowVal(row, colChief) : '',
           diseaseHistory: getRowVal(row, colDisease),
+          treatment: tDesc || getRowVal(row, colDisease),
+          treatmentCharge: tCharge,
+          treatmentNos: tNos,
+          treatmentRate: tRate,
+          customCharges: parsedCustomList,
           lastVisitDate: getRowVal(row, colLastVisit),
           doctorConsulted: docVal,
           consultationCharge: consult,
           xrayCharge: xray,
           pharmacyCharge: pharm,
           totalAmount: tot,
+          advancePayment: colAdvance >= 0 ? (parseFloat(getRowVal(row, colAdvance)) || 0) : 0,
+          balanceRemaining: colBalance >= 0 ? (parseFloat(getRowVal(row, colBalance)) || 0) : 0,
           paymentMode: pMode,
           invoiceNo: invNoVal,
           driveFileUrl: dUrl
@@ -1510,37 +2368,134 @@ function handleSearchPatient(ss, params) {
     if (invSheet) {
       var invData = invSheet.getDataRange().getValues();
       if (invData && invData.length > 1) {
+        var invHeadersLower = [];
+        for (var ic = 0; ic < invData[0].length; ic++) {
+          invHeadersLower.push((invData[0][ic] || '').toString().toLowerCase().trim());
+        }
+
+        var colInvNo = getHeaderColumnIndex(invHeadersLower, ['invoice no', 'invoice number', 'invoice', 'bill'], [], 0);
+        var colOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+        var colTime = getHeaderColumnIndex(invHeadersLower, ['time', 'date'], [], -1);
+        var colName = getHeaderColumnIndex(invHeadersLower, ['patient name', 'full name', 'patient', 'name'], ['doctor'], -1);
+        var colPhone = getHeaderColumnIndex(invHeadersLower, ['phone', 'mobile', 'contact'], [], -1);
+        var colDoctor = getHeaderColumnIndex(invHeadersLower, ['doctor', 'consulted'], [], -1);
+        var colTreatment = getHeaderColumnIndex(invHeadersLower, ['treatment name', 'treatment procedure', 'treatment'], ['charge', 'rate', 'cost', 'fee', 'amount', 'nos'], -1);
+        var colTreatmentCharge = getHeaderColumnIndex(invHeadersLower, ['treatment charge', 'procedure charge', 'treatment fee'], [], -1);
+        var colTreatmentNos = getHeaderColumnIndex(invHeadersLower, ['treatment nos', 'nos', 'qty'], [], -1);
+        var colTreatmentRate = getHeaderColumnIndex(invHeadersLower, ['treatment rate', 'rate'], [], -1);
+        var colConsult = getHeaderColumnIndex(invHeadersLower, ['consultation charge', 'consult charge', 'consultation fee', 'consultation', 'consult'], ['doctor'], -1);
+        var colXray = getHeaderColumnIndex(invHeadersLower, ['xray', 'x-ray'], [], -1);
+        var colPharm = getHeaderColumnIndex(invHeadersLower, ['pharm', 'medicin'], [], -1);
+        var colCustom = getHeaderColumnIndex(invHeadersLower, ['custom charges', 'custom', 'extra'], [], -1);
+        var colTotal = getHeaderColumnIndex(invHeadersLower, ['total amount', 'total', 'amount'], [], -1);
+        var colAdvance = getHeaderColumnIndex(invHeadersLower, ['advance payment', 'advance paid', 'advance'], [], -1);
+        var colBalance = getHeaderColumnIndex(invHeadersLower, ['balance remaining', 'balance due', 'balance'], [], -1);
+        var colPayMode = getHeaderColumnIndex(invHeadersLower, ['payment mode', 'payment', 'mode'], [], -1);
+        var colAddress = getHeaderColumnIndex(invHeadersLower, ['address', 'place', 'location'], [], -1);
+        var colDrive = getHeaderColumnIndex(invHeadersLower, ['drive', 'url', 'link', 'file'], [], -1);
+
         for (var j = 1; j < invData.length; j++) {
           var iRow = invData[j];
-          var iNoVal = formatCellValue(iRow[0]);
+          var iNoVal = colInvNo >= 0 ? formatCellValue(iRow[colInvNo]) : formatCellValue(iRow[0]);
           var iNoLower = iNoVal.toLowerCase();
-          var invPatName = formatCellValue(iRow[2]).toLowerCase();
-          var invRawPhone = formatCellValue(iRow[3]);
-          var invPhoneDigits = extractDigits(invRawPhone);
+
+          // Column fallbacks if headers weren't matched
+          var rowOp = colOp >= 0 ? formatCellValue(iRow[colOp]) : '';
+          var rowTime = colTime >= 0 ? formatCellValue(iRow[colTime]) : (iRow.length >= 12 ? formatCellValue(iRow[2]) : formatCellValue(iRow[1]));
+          var rowName = colName >= 0 ? formatCellValue(iRow[colName]) : (iRow.length >= 12 ? formatCellValue(iRow[3]) : formatCellValue(iRow[2]));
+          var rowPhone = colPhone >= 0 ? formatCellValue(iRow[colPhone]) : (iRow.length >= 12 ? formatCellValue(iRow[4]) : formatCellValue(iRow[3]));
+          var rowDoc = colDoctor >= 0 ? formatCellValue(iRow[colDoctor]) : (iRow.length >= 12 ? formatCellValue(iRow[5]) : formatCellValue(iRow[4]));
+          if (rowDoc.toLowerCase().indexOf('consulting specialist') !== -1) rowDoc = '';
+
+          var rowConsult = colConsult >= 0 ? formatCellValue(iRow[colConsult]) : (iRow.length >= 12 ? formatCellValue(iRow[6]) : formatCellValue(iRow[5]));
+          var rowXray = colXray >= 0 ? formatCellValue(iRow[colXray]) : (iRow.length >= 12 ? formatCellValue(iRow[7]) : formatCellValue(iRow[6]));
+          var rowPharm = colPharm >= 0 ? formatCellValue(iRow[colPharm]) : (iRow.length >= 12 ? formatCellValue(iRow[8]) : formatCellValue(iRow[7]));
+          var rowTotal = colTotal >= 0 ? formatCellValue(iRow[colTotal]) : (iRow.length >= 12 ? formatCellValue(iRow[9]) : formatCellValue(iRow[8]));
+          var rowPayMode = colPayMode >= 0 ? formatCellValue(iRow[colPayMode]) : (iRow.length >= 12 ? formatCellValue(iRow[10]) : formatCellValue(iRow[9]));
+          var rowDrive = colDrive >= 0 ? formatCellValue(iRow[colDrive]) : (iRow.length >= 12 ? formatCellValue(iRow[11]) : formatCellValue(iRow[10]));
+          var rowTreatment = colTreatment >= 0 ? formatCellValue(iRow[colTreatment]) : '';
+          var rowTreatmentCharge = colTreatmentCharge >= 0 ? formatCellValue(iRow[colTreatmentCharge]) : '';
+          var rowTreatmentNos = colTreatmentNos >= 0 ? formatCellValue(iRow[colTreatmentNos]) : '1';
+          var rowTreatmentRate = colTreatmentRate >= 0 ? formatCellValue(iRow[colTreatmentRate]) : '';
+          var rowAddress = colAddress >= 0 ? formatCellValue(iRow[colAddress]) : '';
+          var rawCustom = colCustom >= 0 ? formatCellValue(iRow[colCustom]) : '';
+          var parsedCustom = [];
+          if (rawCustom) {
+            try {
+              parsedCustom = JSON.parse(rawCustom);
+            } catch(e) {}
+          }
+
+          var invPatName = rowName.toLowerCase();
+          var invPhoneDigits = extractDigits(rowPhone);
+          var invOpLower = rowOp.toLowerCase().trim();
+          var invOpClean = invOpLower.replace(/[^a-z0-9]/g, '');
 
           var invMatch = false;
-          if (matchedPhones[invPhoneDigits] || matchedNames[invPatName]) {
+          if ((invPhoneDigits && matchedPhones[invPhoneDigits]) || (invPatName && matchedNames[invPatName]) || (invOpLower && matchedOps[invOpLower])) {
             invMatch = true;
-          } else if (invPatName.indexOf(queryLower) !== -1 || (queryDigits.length >= 4 && (invPhoneDigits.indexOf(queryDigits) !== -1 || queryDigits.indexOf(invPhoneDigits) !== -1)) || (queryDigits10.length >= 4 && (invPhoneDigits.indexOf(queryDigits10) !== -1 || queryDigits10.indexOf(invPhoneDigits) !== -1)) || (iNoLower && (iNoLower.indexOf(queryLower) !== -1 || queryLower.indexOf(iNoLower) !== -1))) {
+          } else if (invPatName.indexOf(queryLower) !== -1 || (invOpLower && (invOpLower.indexOf(queryLower) !== -1 || queryLower.indexOf(invOpLower) !== -1 || (queryOpClean.length >= 2 && invOpClean.length >= 2 && (invOpClean.indexOf(queryOpClean) !== -1 || queryOpClean.indexOf(invOpClean) !== -1)))) || (queryDigits.length >= 4 && (invPhoneDigits.indexOf(queryDigits) !== -1 || queryDigits.indexOf(invPhoneDigits) !== -1)) || (queryDigits10.length >= 4 && (invPhoneDigits.indexOf(queryDigits10) !== -1 || queryDigits10.indexOf(invPhoneDigits) !== -1)) || (iNoLower && (iNoLower.indexOf(queryLower) !== -1 || queryLower.indexOf(iNoLower) !== -1))) {
             invMatch = true;
           }
 
           if (invMatch) {
-            var invDocVal = formatCellValue(iRow[4]);
-            if (invDocVal.toLowerCase().indexOf('consulting specialist') !== -1) invDocVal = '';
+            // Cross-reference with visits if opNumber or treatment is missing
+            if (!rowOp || !rowTreatment || !rowAddress) {
+              for (var vi = 0; vi < visits.length; vi++) {
+                var v = visits[vi];
+                var vInv = (v.invoiceNo || '').toLowerCase();
+                var vPhone = extractDigits(v.phone);
+                var vName = (v.fullName || '').toLowerCase().trim();
+                if ((vInv && vInv === iNoLower) || (vPhone && vPhone === invPhoneDigits) || (vName && vName === invPatName)) {
+                  if (!rowOp && v.opNumber) rowOp = v.opNumber;
+                  if (!rowTreatment && (v.diseaseHistory || v.medicalHistory)) rowTreatment = v.diseaseHistory || v.medicalHistory;
+                  if (!rowAddress && v.address) rowAddress = v.address;
+                  break;
+                }
+              }
+            }
+
+            var numTot = parseFloat(rowTotal) || 0;
+            var numAdvance = colAdvance >= 0 ? (parseFloat(formatCellValue(iRow[colAdvance])) || 0) : 0;
+            var numBalance = colBalance >= 0 ? (parseFloat(formatCellValue(iRow[colBalance])) || 0) : 0;
+            var numConsult = parseFloat(rowConsult) || 0;
+            var numXray = parseFloat(rowXray) || 0;
+            var numPharm = parseFloat(rowPharm) || 0;
+            var customSum = 0;
+            for (var csIdx = 0; csIdx < parsedCustom.length; csIdx++) {
+              customSum += (parseFloat(parsedCustom[csIdx].amount) || 0);
+            }
+            var otherCharges = numConsult + numXray + numPharm + customSum;
+            var numTreatmentCharge = 0;
+            if (numTot > otherCharges) {
+              numTreatmentCharge = numTot - otherCharges;
+            }
+            var numTreatmentNos = parseInt(rowTreatmentNos, 10) || 1;
+            var numTreatmentRate = parseFloat(rowTreatmentRate) || (numTreatmentNos > 0 && numTreatmentCharge > 0 ? (numTreatmentCharge / numTreatmentNos) : numTreatmentCharge);
 
             invoices.push({
               invoiceNo: iNoVal,
-              timestamp: formatCellValue(iRow[1]),
-              patientName: formatCellValue(iRow[2]),
-              phone: invRawPhone,
-              doctorConsulted: invDocVal,
-              consultationCharge: formatCellValue(iRow[5]),
-              xrayCharge: formatCellValue(iRow[6]),
-              pharmacyCharge: formatCellValue(iRow[7]),
-              totalAmount: formatCellValue(iRow[8]),
-              paymentMode: formatCellValue(iRow[9]),
-              driveFileUrl: formatCellValue(iRow[10])
+              opNumber: rowOp,
+              timestamp: rowTime,
+              date: rowTime.indexOf(' ') !== -1 ? rowTime.split(' ')[0] : rowTime,
+              patientName: rowName,
+              fullName: rowName,
+              phone: rowPhone,
+              address: rowAddress,
+              doctorConsulted: rowDoc || 'Attending Doctor',
+              treatment: rowTreatment || 'Dental Treatment & Procedure',
+              treatmentCharge: numTreatmentCharge,
+              treatmentNos: numTreatmentNos,
+              treatmentRate: numTreatmentRate,
+              consultationCharge: numConsult,
+              xrayCharge: numXray,
+              pharmacyCharge: numPharm,
+              customCharges: parsedCustom,
+              totalAmount: numTot,
+              advancePayment: numAdvance,
+              balanceRemaining: numBalance,
+              paymentMode: rowPayMode || 'Cash',
+              driveFileUrl: rowDrive
             });
           }
         }
@@ -1548,6 +2503,40 @@ function handleSearchPatient(ss, params) {
     }
   } catch (invReadErr) {
     Logger.log("Invoices sheet read notice: " + invReadErr.toString());
+  }
+
+  // Unify OP number per patient identity (only fill missing opNumber, never overwrite distinct patients sharing a phone)
+  for (var u = 0; u < visits.length; u++) {
+    if (visits[u].opNumber) continue;
+    var uName = (visits[u].fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    var uDigits = extractDigits(visits[u].phone);
+    for (var mv = 0; mv < visits.length; mv++) {
+      if (!visits[mv].opNumber) continue;
+      var mName = (visits[mv].fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      var mDigits = extractDigits(visits[mv].phone);
+      var sameP = (!uDigits || !mDigits || uDigits.slice(-10) === mDigits.slice(-10)) &&
+        (!uName || !mName || uName === mName || uName.indexOf(mName) !== -1 || mName.indexOf(uName) !== -1);
+      if (sameP) {
+        visits[u].opNumber = visits[mv].opNumber;
+        break;
+      }
+    }
+  }
+  for (var w = 0; w < invoices.length; w++) {
+    if (invoices[w].opNumber) continue;
+    var wName = (invoices[w].fullName || invoices[w].patientName || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    var wDigits = extractDigits(invoices[w].phone);
+    for (var mv2 = 0; mv2 < visits.length; mv2++) {
+      if (!visits[mv2].opNumber) continue;
+      var mName2 = (visits[mv2].fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      var mDigits2 = extractDigits(visits[mv2].phone);
+      var sameP2 = (!wDigits || !mDigits2 || wDigits.slice(-10) === mDigits2.slice(-10)) &&
+        (!wName || !mName2 || wName === mName2 || wName.indexOf(mName2) !== -1 || mName2.indexOf(wName) !== -1);
+      if (sameP2) {
+        invoices[w].opNumber = visits[mv2].opNumber;
+        break;
+      }
+    }
   }
 
   visits.reverse();
@@ -1677,6 +2666,11 @@ function handleSyncCalendar(ss) {
  * Groups visits by unique patient phone/name, summarizes visits & invoices
  */
 function handleGetPatients(ss) {
+  try {
+    ensurePatientsOpNumbers(ss);
+  } catch (opInitErr) {
+    Logger.log("ensurePatientsOpNumbers getPatients notice: " + opInitErr.toString());
+  }
   var targetSheets = [];
   var pSheet = ss.getSheetByName("Patients");
   var vSheet = ss.getSheetByName("Visits");
@@ -1703,20 +2697,34 @@ function handleGetPatients(ss) {
       }
 
       var colTimestamp = getHeaderColumnIndex(headersLower, ['time', 'date', 'visit date', 'registered'], [], 0);
-      var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'op', 'patient id'], [], -1);
+      var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+      var colIdFallback = headersLower.indexOf('id');
+      if (colOp === -1) colOp = colIdFallback;
       var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 1);
       var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], 2);
+      var colAddress = getHeaderColumnIndex(headersLower, ['address', 'place', 'location', 'city'], [], -1);
       var colEmail = getHeaderColumnIndex(headersLower, ['email', 'mail', 'address', 'place', 'location', 'city'], [], 3);
       var colDob = getHeaderColumnIndex(headersLower, ['dob', 'birth', 'age', 'years'], [], 4);
       var colGender = getHeaderColumnIndex(headersLower, ['gender', 'sex'], [], 5);
       var colMedical = getHeaderColumnIndex(headersLower, ['medical', 'medical history'], [], 6);
+      var colAllergies = getHeaderColumnIndex(headersLower, ['allerg', 'drug'], [], -1);
+      var colChief = getHeaderColumnIndex(headersLower, ['chief', 'complaint'], [], -1);
       var colDisease = getHeaderColumnIndex(headersLower, ['disease', 'complaint', 'treatment', 'procedure'], [], 7);
+      var colVisitId = getHeaderColumnIndex(headersLower, ['visit id', 'visitid'], [], -1);
+      var colVisitStatus = getHeaderColumnIndex(headersLower, ['visit status', 'status'], [], -1);
       var colLastVisit = getHeaderColumnIndex(headersLower, ['last visit', 'lastvisit', 'visit date', 'date'], [], 8);
       var colDoctor = getHeaderColumnIndex(headersLower, ['doctor', 'consulted', 'dentist'], ['charge', 'fee', 'amount'], 9);
+      var colTreatment = getHeaderColumnIndex(headersLower, ['treatment name', 'treatment procedure', 'treatment'], ['charge', 'rate', 'cost', 'fee', 'amount', 'nos'], -1);
+      var colTreatmentCharge = getHeaderColumnIndex(headersLower, ['treatment charge', 'procedure charge', 'treatment fee'], [], -1);
+      var colTreatmentNos = getHeaderColumnIndex(headersLower, ['treatment nos', 'nos', 'qty'], [], -1);
+      var colTreatmentRate = getHeaderColumnIndex(headersLower, ['treatment rate', 'rate'], [], -1);
       var colConsult = getHeaderColumnIndex(headersLower, ['consultation charge', 'consult charge', 'consultation fee', 'consult fee', 'consultation', 'consult'], ['doctor', 'dentist', 'specialist'], 10);
       var colXray = getHeaderColumnIndex(headersLower, ['xray', 'x-ray'], [], 11);
       var colPharm = getHeaderColumnIndex(headersLower, ['pharm', 'medicin'], [], 12);
+      var colCustom = getHeaderColumnIndex(headersLower, ['custom charges', 'custom', 'extra'], [], -1);
       var colTotal = getHeaderColumnIndex(headersLower, ['total amount', 'total', 'amount', 'fee'], [], 13);
+      var colAdvance = getHeaderColumnIndex(headersLower, ['advance payment', 'advance paid', 'advance'], [], -1);
+      var colBalance = getHeaderColumnIndex(headersLower, ['balance remaining', 'balance due', 'balance'], [], -1);
       var colPayment = getHeaderColumnIndex(headersLower, ['payment', 'mode'], [], 14);
       var colInvoice = getHeaderColumnIndex(headersLower, ['invoice no', 'invoice number', 'invoice'], ['drive', 'url', 'file'], 15);
       var colDrive = getHeaderColumnIndex(headersLower, ['drive', 'url', 'link', 'file'], [], 16);
@@ -1733,6 +2741,9 @@ function handleGetPatients(ss) {
         var rawName = getRowVal(row, colName).trim();
         var rawPhone = getRowVal(row, colPhone).trim();
         var rawOp = colOp !== -1 ? getRowVal(row, colOp).trim() : '';
+        if (!rawOp && colIdFallback !== -1 && colIdFallback !== colOp) {
+          rawOp = getRowVal(row, colIdFallback).trim();
+        }
         var rawDob = getRowVal(row, colDob).trim();
         if (!rawName && !rawPhone && !rawOp) continue;
 
@@ -1747,11 +2758,12 @@ function handleGetPatients(ss) {
           var pName = (p.fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
           var pDigits = extractDigits(p.phone);
 
-          var nameMatch = cleanName && pName && (cleanName === pName);
+          var nameMatch = cleanName && pName && (cleanName === pName || cleanName.indexOf(pName) !== -1 || pName.indexOf(cleanName) !== -1);
           var phoneMatch = phoneDigits && pDigits && (phoneDigits === pDigits || (phoneDigits.length >= 10 && pDigits.length >= 10 && phoneDigits.slice(-10) === pDigits.slice(-10)));
           var opMatch = rawOp && p.opNumber && (rawOp.toLowerCase() === p.opNumber.toLowerCase());
+          var opConflict = rawOp && p.opNumber && (rawOp.toLowerCase().replace(/[^a-z0-9]/g, '') !== p.opNumber.toLowerCase().replace(/[^a-z0-9]/g, ''));
 
-          if ((nameMatch && phoneMatch) || opMatch) {
+          if (opMatch || (!opConflict && phoneMatch && (nameMatch || !cleanName || !pName))) {
             existingKey = k;
             break;
           }
@@ -1769,36 +2781,82 @@ function handleGetPatients(ss) {
         }
         var xray = parseFloat(getRowVal(row, colXray)) || 0;
         var pharm = parseFloat(getRowVal(row, colPharm)) || 0;
-        var tot = parseFloat(getRowVal(row, colTotal)) || (consult + xray + pharm);
+        var tDesc = colTreatment >= 0 ? getRowVal(row, colTreatment) : getRowVal(row, colDisease);
+        var tCharge = colTreatmentCharge >= 0 ? (parseFloat(getRowVal(row, colTreatmentCharge)) || 0) : 0;
+        var tNos = colTreatmentNos >= 0 ? (parseInt(getRowVal(row, colTreatmentNos), 10) || 1) : 1;
+        var tRate = colTreatmentRate >= 0 ? (parseFloat(getRowVal(row, colTreatmentRate)) || 0) : (tNos > 0 && tCharge > 0 ? (tCharge / tNos) : tCharge);
+        var rawCustomStr = colCustom >= 0 ? getRowVal(row, colCustom) : '';
+        var parsedCustomList = [];
+        if (rawCustomStr) {
+          try {
+            parsedCustomList = JSON.parse(rawCustomStr);
+          } catch(e) {}
+        }
+        var customSum = 0;
+        for (var cs = 0; cs < parsedCustomList.length; cs++) {
+          customSum += (parseFloat(parsedCustomList[cs].amount) || 0);
+        }
+        var tot = parseFloat(getRowVal(row, colTotal)) || (consult + xray + pharm + tCharge + customSum);
+        var otherKnown = consult + xray + pharm + customSum;
+        if (otherKnown >= tot) {
+          tCharge = 0;
+        } else {
+          tCharge = tot - otherKnown;
+        }
+        tRate = tNos > 0 && tCharge > 0 ? (tCharge / tNos) : tCharge;
+
+        var pVisitId = colVisitId >= 0 ? getRowVal(row, colVisitId) : '';
+        var pInvNo = getRowVal(row, colInvoice);
+        var pVisitStatus = colVisitStatus >= 0 ? getRowVal(row, colVisitStatus) : '';
+        if (!pVisitStatus) {
+          pVisitStatus = (!pInvNo && tot <= 0 && pVisitId) ? 'Pending' : 'Completed';
+        }
+        var pAllergies = colAllergies >= 0 ? getRowVal(row, colAllergies) : '';
+        var pChief = colChief >= 0 ? getRowVal(row, colChief) : '';
 
         var visitObj = {
+          visitId: pVisitId,
+          visitStatus: pVisitStatus,
           timestamp: getRowVal(row, colTimestamp),
           doctorConsulted: doc,
           medicalHistory: getRowVal(row, colMedical),
+          drugAllergies: pAllergies,
+          chiefComplaint: pChief,
           diseaseHistory: getRowVal(row, colDisease),
+          treatment: tDesc || getRowVal(row, colDisease),
+          treatmentCharge: tCharge,
+          treatmentNos: tNos,
+          treatmentRate: tRate,
+          customCharges: parsedCustomList,
           lastVisitDate: getRowVal(row, colLastVisit),
           consultationCharge: consult,
           xrayCharge: xray,
           pharmacyCharge: pharm,
           totalAmount: tot,
+          advancePayment: colAdvance >= 0 ? (parseFloat(getRowVal(row, colAdvance)) || 0) : 0,
+          balanceRemaining: colBalance >= 0 ? (parseFloat(getRowVal(row, colBalance)) || 0) : 0,
           paymentMode: getRowVal(row, colPayment) || 'Cash',
-          invoiceNo: getRowVal(row, colInvoice),
+          invoiceNo: pInvNo,
           opNumber: rawOp,
           driveFileUrl: getRowVal(row, colDrive)
         };
 
+        var rawEmailVal = getRowVal(row, colEmail);
+        var rawAddrVal = (colAddress >= 0 ? getRowVal(row, colAddress) : '') || rawEmailVal;
         if (!patientsMap[patientKey]) {
           patientsMap[patientKey] = {
             fullName: rawName || (rawOp ? ('Patient ' + rawOp) : 'Valued Patient'),
             phone: rawPhone,
-            email: getRowVal(row, colEmail),
-            address: getRowVal(row, colEmail),
+            email: rawEmailVal || rawAddrVal,
+            address: rawAddrVal,
             dob: rawDob,
             age: rawDob,
             opNumber: rawOp,
             gender: getRowVal(row, colGender) || 'Not Specified',
             doctorConsulted: doc,
             medicalHistory: getRowVal(row, colMedical),
+            drugAllergies: pAllergies,
+            chiefComplaint: pChief,
             diseaseHistory: getRowVal(row, colDisease),
             latestVisit: visitObj.timestamp || getRowVal(row, colLastVisit),
             firstVisit: visitObj.timestamp,
@@ -1814,9 +2872,12 @@ function handleGetPatients(ss) {
           if (!p.opNumber && rawOp) p.opNumber = rawOp;
           if (!p.fullName && rawName) p.fullName = rawName;
           if (!p.phone && rawPhone) p.phone = rawPhone;
-          if (!p.email && getRowVal(row, colEmail)) p.email = getRowVal(row, colEmail);
-          if (!p.address && getRowVal(row, colEmail)) p.address = getRowVal(row, colEmail);
-          if (!p.dob && rawDob) p.dob = rawDob;
+          if (rawEmailVal && (!p.email || (visitObj.timestamp && visitObj.timestamp >= p.latestVisit))) p.email = rawEmailVal;
+          if (rawAddrVal && (!p.address || (visitObj.timestamp && visitObj.timestamp >= p.latestVisit))) p.address = rawAddrVal;
+          if (rawDob && (!p.dob || (visitObj.timestamp && visitObj.timestamp >= p.latestVisit))) {
+            p.dob = rawDob;
+            p.age = rawDob;
+          }
           if (!p.gender || p.gender === 'Not Specified') {
             var g = getRowVal(row, colGender);
             if (g) p.gender = g;
@@ -1824,8 +2885,11 @@ function handleGetPatients(ss) {
           if (!p.medicalHistory && getRowVal(row, colMedical)) p.medicalHistory = getRowVal(row, colMedical);
           if (!p.diseaseHistory && getRowVal(row, colDisease)) p.diseaseHistory = getRowVal(row, colDisease);
           if (doc && (!p.doctorConsulted || p.doctorConsulted === 'Attending Doctor')) p.doctorConsulted = doc;
+          if (visitObj.timestamp && (!p.latestVisit || visitObj.timestamp > p.latestVisit)) {
+            p.latestVisit = visitObj.timestamp;
+          }
           
-          if (!visitObj.opNumber && p.opNumber) {
+          if (p.opNumber) {
             visitObj.opNumber = p.opNumber;
           }
           p.visits.push(visitObj);
@@ -1834,7 +2898,7 @@ function handleGetPatients(ss) {
     }
   }
 
-  // Ensure every patient profile has an OP number if found in any visit
+  // Ensure every patient profile and all of its visits share the canonical OP number
   for (var key in patientsMap) {
     var item = patientsMap[key];
     if (!item.opNumber && item.visits) {
@@ -1842,6 +2906,13 @@ function handleGetPatients(ss) {
         if (item.visits[v].opNumber) {
           item.opNumber = item.visits[v].opNumber;
           break;
+        }
+      }
+    }
+    if (item.opNumber && item.visits) {
+      for (var v2 = 0; v2 < item.visits.length; v2++) {
+        if (!item.visits[v2].opNumber) {
+          item.visits[v2].opNumber = item.opNumber;
         }
       }
     }
@@ -1854,45 +2925,218 @@ function handleGetPatients(ss) {
     if (invSheet) {
       var invData = invSheet.getDataRange().getValues();
       if (invData && invData.length > 1) {
+        var invHeadersLower = [];
+        for (var ic = 0; ic < invData[0].length; ic++) {
+          invHeadersLower.push((invData[0][ic] || '').toString().toLowerCase().trim());
+        }
+
+        var colInvNo = getHeaderColumnIndex(invHeadersLower, ['invoice no', 'invoice number', 'invoice', 'bill'], [], 0);
+        var colOp = getHeaderColumnIndex(invHeadersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+        var colTime = getHeaderColumnIndex(invHeadersLower, ['time', 'date'], [], -1);
+        var colName = getHeaderColumnIndex(invHeadersLower, ['patient name', 'full name', 'patient', 'name'], ['doctor'], -1);
+        var colPhone = getHeaderColumnIndex(invHeadersLower, ['phone', 'mobile', 'contact'], [], -1);
+        var colDoctor = getHeaderColumnIndex(invHeadersLower, ['doctor', 'consulted'], [], -1);
+        var colTreatment = getHeaderColumnIndex(invHeadersLower, ['treatment name', 'treatment procedure', 'treatment'], ['charge', 'rate', 'cost', 'fee', 'amount', 'nos'], -1);
+        var colTreatmentCharge = getHeaderColumnIndex(invHeadersLower, ['treatment charge', 'procedure charge', 'treatment fee'], [], -1);
+        var colTreatmentNos = getHeaderColumnIndex(invHeadersLower, ['treatment nos', 'nos', 'qty'], [], -1);
+        var colTreatmentRate = getHeaderColumnIndex(invHeadersLower, ['treatment rate', 'rate'], [], -1);
+        var colConsult = getHeaderColumnIndex(invHeadersLower, ['consultation charge', 'consult charge', 'consultation fee', 'consultation', 'consult'], ['doctor'], -1);
+        var colXray = getHeaderColumnIndex(invHeadersLower, ['xray', 'x-ray'], [], -1);
+        var colPharm = getHeaderColumnIndex(invHeadersLower, ['pharm', 'medicin'], [], -1);
+        var colCustom = getHeaderColumnIndex(invHeadersLower, ['custom charges', 'custom', 'extra'], [], -1);
+        var colTotal = getHeaderColumnIndex(invHeadersLower, ['total amount', 'total', 'amount'], [], -1);
+        var colAdvance = getHeaderColumnIndex(invHeadersLower, ['advance payment', 'advance paid', 'advance'], [], -1);
+        var colBalance = getHeaderColumnIndex(invHeadersLower, ['balance remaining', 'balance due', 'balance'], [], -1);
+        var colPayMode = getHeaderColumnIndex(invHeadersLower, ['payment mode', 'payment', 'mode'], [], -1);
+        var colAddress = getHeaderColumnIndex(invHeadersLower, ['address', 'place', 'location'], [], -1);
+        var colDrive = getHeaderColumnIndex(invHeadersLower, ['drive', 'url', 'link', 'file'], [], -1);
+
         for (var j = 1; j < invData.length; j++) {
           var iRow = invData[j];
-          var iNo = formatCellValue(iRow[0]);
-          var iTime = formatCellValue(iRow[1]);
-          var iName = formatCellValue(iRow[2]);
-          var iPhone = formatCellValue(iRow[3]);
-          var iDoc = formatCellValue(iRow[4]);
+          var iNo = colInvNo >= 0 ? formatCellValue(iRow[colInvNo]) : formatCellValue(iRow[0]);
+          var iOp = colOp >= 0 ? formatCellValue(iRow[colOp]) : '';
+          var iTime = colTime >= 0 ? formatCellValue(iRow[colTime]) : (iRow.length >= 12 ? formatCellValue(iRow[2]) : formatCellValue(iRow[1]));
+          var iName = colName >= 0 ? formatCellValue(iRow[colName]) : (iRow.length >= 12 ? formatCellValue(iRow[3]) : formatCellValue(iRow[2]));
+          var iPhone = colPhone >= 0 ? formatCellValue(iRow[colPhone]) : (iRow.length >= 12 ? formatCellValue(iRow[4]) : formatCellValue(iRow[3]));
+          var iDoc = colDoctor >= 0 ? formatCellValue(iRow[colDoctor]) : (iRow.length >= 12 ? formatCellValue(iRow[5]) : formatCellValue(iRow[4]));
           if (iDoc.toLowerCase().indexOf('consulting specialist') !== -1) iDoc = '';
-          var iTot = parseFloat(formatCellValue(iRow[8])) || 0;
-          var iDrive = formatCellValue(iRow[10]);
+
+          var iConsult = colConsult >= 0 ? formatCellValue(iRow[colConsult]) : (iRow.length >= 12 ? formatCellValue(iRow[6]) : formatCellValue(iRow[5]));
+          var iXray = colXray >= 0 ? formatCellValue(iRow[colXray]) : (iRow.length >= 12 ? formatCellValue(iRow[7]) : formatCellValue(iRow[6]));
+          var iPharm = colPharm >= 0 ? formatCellValue(iRow[colPharm]) : (iRow.length >= 12 ? formatCellValue(iRow[8]) : formatCellValue(iRow[7]));
+          var iTot = parseFloat(colTotal >= 0 ? formatCellValue(iRow[colTotal]) : (iRow.length >= 12 ? formatCellValue(iRow[9]) : formatCellValue(iRow[8]))) || 0;
+          var iAdvance = colAdvance >= 0 ? (parseFloat(formatCellValue(iRow[colAdvance])) || 0) : 0;
+          var iBalance = colBalance >= 0 ? (parseFloat(formatCellValue(iRow[colBalance])) || 0) : 0;
+          var iPayMode = colPayMode >= 0 ? formatCellValue(iRow[colPayMode]) : (iRow.length >= 12 ? formatCellValue(iRow[10]) : formatCellValue(iRow[9]));
+          var iDrive = colDrive >= 0 ? formatCellValue(iRow[colDrive]) : (iRow.length >= 12 ? formatCellValue(iRow[11]) : formatCellValue(iRow[10]));
+          var iTreatment = colTreatment >= 0 ? formatCellValue(iRow[colTreatment]) : '';
+          var iTreatmentCharge = colTreatmentCharge >= 0 ? formatCellValue(iRow[colTreatmentCharge]) : '';
+          var iTreatmentNos = colTreatmentNos >= 0 ? formatCellValue(iRow[colTreatmentNos]) : '1';
+          var iTreatmentRate = colTreatmentRate >= 0 ? formatCellValue(iRow[colTreatmentRate]) : '';
+          var iAddress = colAddress >= 0 ? formatCellValue(iRow[colAddress]) : '';
+          var rawCustom = colCustom >= 0 ? formatCellValue(iRow[colCustom]) : '';
+          var parsedCustom = [];
+          if (rawCustom) {
+            try {
+              parsedCustom = JSON.parse(rawCustom);
+            } catch(e) {}
+          }
 
           totalInvoices++;
           var iDigits = extractDigits(iPhone);
           var invCleanName = iName.toLowerCase().replace(/\s+/g, ' ').trim();
           var invKey = invCleanName ? (invCleanName + (iDigits ? ('_' + iDigits) : '')) : (iDigits ? ('phone_' + iDigits) : '');
 
+          var cCharge = parseFloat(iConsult) || 0;
+          var xCharge = parseFloat(iXray) || 0;
+          var pCharge = parseFloat(iPharm) || 0;
+          var customSum = 0;
+          for (var cIdx = 0; cIdx < parsedCustom.length; cIdx++) {
+            customSum += (parseFloat(parsedCustom[cIdx].amount) || 0);
+          }
+          var otherCharges = cCharge + xCharge + pCharge + customSum;
+          var tCharge = 0;
+          if (iTot > otherCharges) {
+            tCharge = iTot - otherCharges;
+          }
+          var tNos = parseInt(iTreatmentNos, 10) || 1;
+          var tRate = parseFloat(iTreatmentRate) || (tNos > 0 && tCharge > 0 ? (tCharge / tNos) : tCharge);
+
           var invObj = {
             invoiceNo: iNo,
+            opNumber: iOp,
             timestamp: iTime,
-            doctorConsulted: iDoc,
+            date: iTime.indexOf(' ') !== -1 ? iTime.split(' ')[0] : iTime,
+            patientName: iName,
+            fullName: iName,
+            phone: iPhone,
+            address: iAddress,
+            doctorConsulted: iDoc || 'Attending Doctor',
+            treatment: iTreatment || 'Dental Treatment & Procedure',
+            treatmentCharge: tCharge,
+            treatmentNos: tNos,
+            treatmentRate: tRate,
+            consultationCharge: cCharge,
+            xrayCharge: xCharge,
+            pharmacyCharge: pCharge,
+            customCharges: parsedCustom,
             totalAmount: iTot,
+            advancePayment: iAdvance,
+            balanceRemaining: iBalance,
+            paymentMode: iPayMode || 'Cash',
             driveFileUrl: iDrive
           };
 
+          var iOpClean = iOp ? iOp.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+          var matchedPatKey = null;
           if (invKey && patientsMap[invKey]) {
-            patientsMap[invKey].invoices.push(invObj);
-          } else {
+            var candOp = (patientsMap[invKey].opNumber || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+            if (!iOpClean || !candOp || iOpClean === candOp) {
+              matchedPatKey = invKey;
+            }
+          }
+          if (!matchedPatKey) {
             for (var pK in patientsMap) {
-              if ((iDigits && extractDigits(patientsMap[pK].phone) === iDigits) || (invCleanName && patientsMap[pK].fullName.toLowerCase().trim() === invCleanName)) {
-                patientsMap[pK].invoices.push(invObj);
+              var patOp = (patientsMap[pK].opNumber || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+              var pOpMatch = iOp && patientsMap[pK].opNumber && (iOp.toLowerCase() === patientsMap[pK].opNumber.toLowerCase() || (iOpClean.length >= 2 && patOp === iOpClean));
+              var pOpConflict = Boolean(iOpClean && patOp && iOpClean !== patOp);
+              var pPhoneMatch = iDigits && extractDigits(patientsMap[pK].phone) === iDigits;
+              var pNameVal = (patientsMap[pK].fullName || '').toLowerCase().trim();
+              var pNameMatch = invCleanName && pNameVal && (pNameVal === invCleanName || invCleanName.indexOf(pNameVal) !== -1 || pNameVal.indexOf(invCleanName) !== -1);
+              if (pOpMatch || (!pOpConflict && ((pPhoneMatch && pNameMatch) || (!iDigits && pNameMatch)))) {
+                matchedPatKey = pK;
                 break;
               }
             }
+          }
+          if (matchedPatKey) {
+            if (!patientsMap[matchedPatKey].opNumber && iOp) patientsMap[matchedPatKey].opNumber = iOp;
+            if (patientsMap[matchedPatKey].opNumber) invObj.opNumber = patientsMap[matchedPatKey].opNumber;
+            if (!invObj.address && patientsMap[matchedPatKey].address) invObj.address = patientsMap[matchedPatKey].address;
+            if ((!invObj.treatment || invObj.treatment === 'Dental Treatment & Procedure') && (patientsMap[matchedPatKey].diseaseHistory || patientsMap[matchedPatKey].medicalHistory)) {
+              invObj.treatment = patientsMap[matchedPatKey].diseaseHistory || patientsMap[matchedPatKey].medicalHistory;
+            }
+            patientsMap[matchedPatKey].invoices.push(invObj);
           }
         }
       }
     }
   } catch (invErr) {
     Logger.log("Invoices read error: " + invErr.toString());
+  }
+
+  // Ensure every patient profile's visits with billing (including all revisits) are in the invoices array
+  for (var pKey in patientsMap) {
+    var pat = patientsMap[pKey];
+    if (pat.visits && pat.visits.length > 0) {
+      if (!Array.isArray(pat.invoices)) pat.invoices = [];
+      for (var vi = 0; vi < pat.visits.length; vi++) {
+        var v = pat.visits[vi];
+        var vTot = parseFloat(v.totalAmount) || 0;
+        if (vTot > 0 || (v.invoiceNo && v.invoiceNo !== 'INV-SHEET')) {
+          var vClean = (v.invoiceNo || '').toLowerCase().trim().replace(/^inv-/, '');
+          var vValidId = Boolean(vClean && vClean !== 'sheet' && vClean !== 'inv-sheet');
+          var vDateYmd = (v.timestamp || '').split(' ')[0];
+          var alreadyPresent = pat.invoices.some(function(ei) {
+            var eiClean = (ei.invoiceNo || '').toLowerCase().trim().replace(/^inv-/, '');
+            var eiValidId = Boolean(eiClean && eiClean !== 'sheet' && eiClean !== 'inv-sheet');
+            if (vValidId && eiValidId) {
+              return eiClean === vClean || eiClean.indexOf(vClean) !== -1 || vClean.indexOf(eiClean) !== -1;
+            }
+            var eiDate = (ei.date || ei.timestamp || '').split(' ')[0];
+            return vDateYmd && eiDate && vDateYmd === eiDate && Math.abs((parseFloat(ei.totalAmount) || 0) - vTot) < 1.0;
+          });
+          if (!alreadyPresent) {
+            var vConsult = parseFloat(v.consultationCharge) || 0;
+            var vXray = parseFloat(v.xrayCharge) || 0;
+            var vPharm = parseFloat(v.pharmacyCharge) || 0;
+            var vCustoms = Array.isArray(v.customCharges) ? v.customCharges : [];
+            var vCustSum = 0;
+            for (var vc = 0; vc < vCustoms.length; vc++) {
+              vCustSum += (parseFloat(vCustoms[vc].amount) || 0);
+            }
+            var vOther = vConsult + vXray + vPharm + vCustSum;
+            var vTreatCharge = 0;
+            if (vTot > vOther) {
+              vTreatCharge = vTot - vOther;
+            }
+            var vTreatNos = parseInt(v.treatmentNos || v.nos, 10) || 1;
+            var vTreatRate = parseFloat(v.treatmentRate) || (vTreatNos > 0 && vTreatCharge > 0 ? (vTreatCharge / vTreatNos) : vTreatCharge);
+
+            pat.invoices.push({
+              invoiceNo: v.invoiceNo || ('INV-' + (v.timestamp ? v.timestamp.replace(/\D/g, '').slice(0, 8) : 'RECORD')),
+              opNumber: v.opNumber || pat.opNumber || '',
+              timestamp: v.timestamp || '',
+              date: (v.timestamp || '').split(' ')[0] || '',
+              patientName: pat.fullName,
+              fullName: pat.fullName,
+              phone: pat.phone,
+              address: pat.address,
+              doctorConsulted: v.doctorConsulted || pat.doctorConsulted || 'Attending Doctor',
+              treatment: v.treatment || v.diseaseHistory || pat.diseaseHistory || 'Dental Treatment & Procedure',
+              treatmentCharge: vTreatCharge,
+              treatmentNos: vTreatNos,
+              treatmentRate: vTreatRate,
+              consultationCharge: vConsult,
+              xrayCharge: vXray,
+              pharmacyCharge: vPharm,
+              customCharges: vCustoms,
+              totalAmount: vTot,
+              advancePayment: parseFloat(v.advancePayment) || 0,
+              balanceRemaining: parseFloat(v.balanceRemaining) || 0,
+              paymentMode: v.paymentMode || 'Cash',
+              driveFileUrl: v.driveFileUrl || ''
+            });
+          }
+        }
+      }
+      pat.invoices.sort(function(a, b) {
+        var dA = (a.date || '').split(' ')[0];
+        var dB = (b.date || '').split(' ')[0];
+        if (dB !== dA) return dB.localeCompare(dA);
+        return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
+      });
+    }
   }
 
   var list = [];
@@ -2304,6 +3548,317 @@ function handleGetAccounts(ss, params) {
     transactions: transactions,
     todayDate: todayStr,
     currentMonth: monthPrefix
+  });
+}
+
+/**
+ * =========================================================================
+ * ADMIN FORCE DELETE ALL DATA (REQUIRES ADMIN PASSWORD)
+ * =========================================================================
+ */
+function handleForceDeleteAll(ss, data) {
+  var ADMIN_PASSWORD = "118022";
+  var suppliedPwd = (data && (data.password || data.adminPassword || '')).toString().trim();
+  if (suppliedPwd !== ADMIN_PASSWORD) {
+    return createJsonResponse({
+      status: 'error',
+      message: 'Incorrect admin password. Force Delete All aborted.'
+    });
+  }
+
+  var exactNames = {
+    'patients': true,
+    'patient': true,
+    'visits': true,
+    'visit': true,
+    'patient_visits': true,
+    'patient visits': true,
+    'invoices': true,
+    'invoice': true,
+    'bills': true,
+    'billing': true,
+    'appointments': true,
+    'appointment': true
+  };
+  var targetSheets = [];
+  var seenSheetIds = {};
+  var addSheetIfTarget = function(sh) {
+    if (!sh) return;
+    var sId = sh.getSheetId();
+    if (seenSheetIds[sId]) return;
+    seenSheetIds[sId] = true;
+    targetSheets.push(sh);
+  };
+
+  var allSheets = ss.getSheets();
+  for (var si = 0; si < allSheets.length; si++) {
+    var sh = allSheets[si];
+    var sNameLower = (sh.getName() || '').toString().toLowerCase().trim();
+    if (sNameLower.indexOf('pharmacy') !== -1 || sNameLower.indexOf('stock') !== -1 || sNameLower.indexOf('inventory') !== -1) {
+      continue;
+    }
+    if (exactNames[sNameLower] ||
+        sNameLower.indexOf('invoice') !== -1 ||
+        sNameLower.indexOf('patient') !== -1 ||
+        sNameLower.indexOf('visit') !== -1 ||
+        sNameLower.indexOf('appointment') !== -1 ||
+        sNameLower.indexOf('bill') !== -1) {
+      addSheetIfTarget(sh);
+    }
+  }
+  try { addSheetIfTarget(getVisitsSheet(ss)); } catch (e1) {}
+  try { addSheetIfTarget(ss.getSheetByName("Invoices")); } catch (e2) {}
+  try { addSheetIfTarget(ss.getSheetByName("Appointments")); } catch (e3) {}
+
+  var clearedSheets = [];
+  var clearedRows = 0;
+
+  for (var i = 0; i < targetSheets.length; i++) {
+    var sheet = targetSheets[i];
+    if (!sheet) continue;
+    var lastRow = sheet.getLastRow();
+    var maxRows = sheet.getMaxRows();
+    var maxCols = Math.max(sheet.getLastColumn(), sheet.getMaxColumns(), 1);
+    if (lastRow > 1) {
+      var rowsToClear = lastRow - 1;
+      clearedRows += rowsToClear;
+      try {
+        sheet.getRange(2, 1, maxRows - 1, maxCols).clearContent();
+      } catch (clearErr) {
+        try {
+          sheet.getRange(2, 1, rowsToClear, Math.max(sheet.getLastColumn(), 1)).clearContent();
+        } catch (clearErr2) {}
+      }
+      try {
+        if (maxRows > lastRow) {
+          sheet.deleteRows(2, rowsToClear);
+        } else if (rowsToClear > 1) {
+          sheet.deleteRows(3, rowsToClear - 1);
+        }
+      } catch (delErr) {}
+    } else if (maxRows > 1) {
+      try {
+        sheet.getRange(2, 1, maxRows - 1, maxCols).clearContent();
+      } catch (clearEmptyErr) {}
+    }
+    clearedSheets.push(sheet.getName());
+  }
+
+  // Also trash all saved HTML invoice files inside Google Drive "Patient Invoices" folder
+  var clearedDriveFiles = 0;
+  try {
+    var folders = DriveApp.getFoldersByName("Patient Invoices");
+    while (folders.hasNext()) {
+      var folder = folders.next();
+      var files = folder.getFiles();
+      while (files.hasNext()) {
+        var f = files.next();
+        try {
+          f.setTrashed(true);
+          clearedDriveFiles++;
+        } catch (fileErr) {}
+      }
+    }
+  } catch (driveDelErr) {
+    Logger.log("Drive invoice cleanup notice: " + driveDelErr.toString());
+  }
+
+  try {
+    SpreadsheetApp.flush();
+  } catch (flushErr) {}
+
+  return createJsonResponse({
+    status: 'success',
+    message: 'All Patients, Visits, Invoices (all details), and Appointments deleted successfully (' + clearedRows + ' row(s), ' + clearedDriveFiles + ' invoice file(s) cleared).',
+    clearedSheets: clearedSheets,
+    clearedRows: clearedRows,
+    clearedDriveFiles: clearedDriveFiles
+  });
+}
+
+/**
+ * =========================================================================
+ * BULK IMPORT PATIENTS INTO GOOGLE SHEET
+ * =========================================================================
+ */
+function handleImportPatients(ss, data) {
+  try {
+    ensurePatientsOpNumbers(ss);
+  } catch (opErr) {
+    Logger.log("importPatients ensureOp notice: " + opErr.toString());
+  }
+
+  var rawList = data && data.patients ? data.patients : [];
+  if (typeof rawList === 'string') {
+    try {
+      rawList = JSON.parse(rawList);
+    } catch (e) {
+      rawList = [];
+    }
+  }
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    return createJsonResponse({ status: 'error', message: 'No patient records provided for import.' });
+  }
+
+  var visitsSheet = getVisitsSheet(ss);
+  var existingData = visitsSheet.getDataRange().getValues();
+  var headerValues = existingData && existingData.length > 0
+    ? existingData[0]
+    : visitsSheet.getRange(1, 1, 1, Math.max(visitsSheet.getLastColumn(), 1)).getValues()[0];
+  var headersLower = headerValues.map(function(h) { return (h || '').toString().toLowerCase().trim(); });
+
+  var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
+  if (colOp === -1) colOp = headersLower.indexOf('id');
+  var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], 2);
+  var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], 3);
+
+  var usedOps = {};
+  var usedOpKeys = {};
+  var knownCustomers = [];
+
+  var registerOp = function(nameClean, phoneDigits, opVal) {
+    if (opVal) {
+      usedOps[opVal.toLowerCase()] = { name: nameClean, phoneDigits: phoneDigits };
+      var key = opVal.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (key) usedOpKeys[key] = { name: nameClean, phoneDigits: phoneDigits };
+    }
+    knownCustomers.push({ name: nameClean, phoneDigits: phoneDigits, op: opVal || '' });
+  };
+
+  if (existingData && existingData.length > 1) {
+    for (var r = 1; r < existingData.length; r++) {
+      var rOp = colOp >= 0 ? formatCellValue(existingData[r][colOp]) : '';
+      var rName = (colName >= 0 ? formatCellValue(existingData[r][colName]) : '').toLowerCase().replace(/\s+/g, ' ').trim();
+      var rPhone = extractDigits(colPhone >= 0 ? formatCellValue(existingData[r][colPhone]) : '');
+      if (rName || rPhone || rOp) registerOp(rName, rPhone, rOp);
+    }
+  }
+
+  var pfx = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyMM");
+  var seq = 1001;
+  var nowTs = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd HH:mm:ss");
+  var rowsToAppend = [];
+  var importedPatients = [];
+  var skippedCount = 0;
+
+  for (var i = 0; i < rawList.length; i++) {
+    var item = rawList[i] || {};
+    var fullName = (item.fullName || item.name || item.patientName || '').toString().trim();
+    var phone = (item.phone || item.mobile || '').toString().trim();
+    if (!fullName && !phone) {
+      skippedCount++;
+      continue;
+    }
+
+    var cleanName = fullName.toLowerCase().replace(/\s+/g, ' ').trim();
+    var phoneDigits = extractDigits(phone);
+    var inputOp = (item.opNumber || item.op || item.opNo || '').toString().trim();
+
+    // Check if patient already exists in sheet
+    var matchedCustomer = null;
+    for (var kcIdx = 0; kcIdx < knownCustomers.length; kcIdx++) {
+      var kc = knownCustomers[kcIdx];
+      var phoneMatch = phoneDigits && kc.phoneDigits && (
+        phoneDigits === kc.phoneDigits ||
+        (phoneDigits.length >= 10 && kc.phoneDigits.length >= 10 && phoneDigits.slice(-10) === kc.phoneDigits.slice(-10))
+      );
+      var nameMatch = cleanName && kc.name && (
+        cleanName === kc.name ||
+        cleanName.indexOf(kc.name) !== -1 ||
+        kc.name.indexOf(cleanName) !== -1
+      );
+      if (phoneMatch && (nameMatch || !cleanName || !kc.name)) {
+        matchedCustomer = kc;
+        break;
+      }
+      if (!phoneDigits && !kc.phoneDigits && cleanName && kc.name && cleanName === kc.name) {
+        matchedCustomer = kc;
+        break;
+      }
+    }
+
+    if (matchedCustomer && !item.allowDuplicate) {
+      skippedCount++;
+      continue;
+    }
+
+    var resolvedOp = '';
+    if (matchedCustomer && matchedCustomer.op) {
+      resolvedOp = matchedCustomer.op;
+    } else if (inputOp) {
+      var owner = usedOps[inputOp.toLowerCase()] || usedOpKeys[inputOp.toLowerCase().replace(/[^a-z0-9]/g, '')];
+      var ownedByOther = owner &&
+        !(phoneDigits && owner.phoneDigits && phoneDigits.slice(-10) === owner.phoneDigits.slice(-10)) &&
+        !(cleanName && owner.name && cleanName === owner.name);
+      if (!ownedByOther) resolvedOp = inputOp;
+    }
+
+    if (!resolvedOp) {
+      while (seq < 99999) {
+        var cand = 'OP-' + pfx + '-' + seq;
+        seq++;
+        if (!usedOps[cand.toLowerCase()] && !usedOpKeys[cand.toLowerCase().replace(/[^a-z0-9]/g, '')]) {
+          resolvedOp = cand;
+          break;
+        }
+      }
+    }
+
+    registerOp(cleanName, phoneDigits, resolvedOp);
+
+    var ageStr = (item.age || '').toString().trim();
+    var dobStr = (item.dob || '').toString().trim() || (ageStr ? (ageStr + (ageStr.toLowerCase().indexOf('yr') === -1 ? ' yrs' : '')) : '');
+    var addrStr = (item.address || item.email || '').toString().trim();
+    var tsStr = (item.timestamp || item.registrationDate || item.date || nowTs).toString().trim();
+    var doctorStr = (item.doctorConsulted || item.doctor || 'Dr. Jeswin Jose BDS').toString().trim();
+    var genderStr = (item.gender || 'Not Specified').toString().trim();
+    var medStr = (item.medicalHistory || '').toString().trim();
+    var disStr = (item.diseaseHistory || item.treatment || '').toString().trim();
+
+    var rowArr = [];
+    for (var c = 0; c < headersLower.length; c++) {
+      var h = headersLower[c];
+      var val = '';
+      if (h.indexOf('time') !== -1) val = tsStr;
+      else if (h === 'id' || h === 'op' || h.indexOf('op number') !== -1 || h.indexOf('op no') !== -1 || h.indexOf('opnum') !== -1 || h.indexOf('op#') !== -1 || h.indexOf('patient id') !== -1) val = resolvedOp;
+      else if (h.indexOf('full') !== -1 || (h.indexOf('name') !== -1 && h.indexOf('doctor') === -1)) val = fullName;
+      else if (h.indexOf('phone') !== -1 || h.indexOf('mobile') !== -1) val = phone ? "'" + phone : '';
+      else if (h.indexOf('address') !== -1) val = addrStr;
+      else if (h.indexOf('email') !== -1) val = addrStr;
+      else if (h.indexOf('age') !== -1) val = ageStr || dobStr;
+      else if (h.indexOf('dob') !== -1 || h.indexOf('birth') !== -1) val = dobStr;
+      else if (h.indexOf('gender') !== -1 || h.indexOf('sex') !== -1) val = genderStr;
+      else if (h.indexOf('medical') !== -1) val = medStr;
+      else if (h.indexOf('allerg') !== -1 || h.indexOf('drug') !== -1 || h.indexOf('disease') !== -1) val = disStr;
+      else if (h.indexOf('last') !== -1 && h.indexOf('visit') !== -1) val = tsStr.split(' ')[0];
+      else if (h.indexOf('doctor') !== -1) val = doctorStr;
+      else if (h.indexOf('consult') !== -1 || h.indexOf('xray') !== -1 || h.indexOf('x-ray') !== -1 || h.indexOf('pharm') !== -1 || h.indexOf('total') !== -1 || h.indexOf('amount') !== -1) val = '0.00';
+      else if (h.indexOf('payment') !== -1 || h.indexOf('mode') !== -1) val = 'Cash';
+      rowArr.push(val);
+    }
+    rowsToAppend.push(rowArr);
+    importedPatients.push({
+      opNumber: resolvedOp,
+      fullName: fullName,
+      phone: phone,
+      address: addrStr,
+      dob: dobStr,
+      gender: genderStr,
+      doctorConsulted: doctorStr
+    });
+  }
+
+  if (rowsToAppend.length > 0) {
+    var startRow = visitsSheet.getLastRow() + 1;
+    visitsSheet.getRange(startRow, 1, rowsToAppend.length, headersLower.length).setValues(rowsToAppend);
+  }
+
+  return createJsonResponse({
+    status: 'success',
+    message: 'Imported ' + rowsToAppend.length + ' patient(s)' + (skippedCount > 0 ? ' (' + skippedCount + ' skipped as duplicates/empty).' : '.'),
+    importedCount: rowsToAppend.length,
+    skippedCount: skippedCount,
+    patients: importedPatients
   });
 }
 

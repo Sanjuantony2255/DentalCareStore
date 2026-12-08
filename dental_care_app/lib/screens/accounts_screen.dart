@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/storage_service.dart';
+import '../services/api_service.dart';
 import '../models/invoice.dart';
 import '../theme/app_theme.dart';
 import '../widgets/stat_card.dart';
@@ -18,6 +19,43 @@ class AccountsScreen extends StatefulWidget {
 
 class _AccountsScreenState extends State<AccountsScreen> {
   String _selectedPeriod = 'all'; // 'today', 'week', 'month', 'all'
+  bool _isDeletingAll = false;
+
+  Future<void> _handleForceDeleteAll() async {
+    final confirmedPwd = await promptAdminPasswordValue(
+      context,
+      title: 'Confirm Force Delete All',
+      subtitle: 'This will permanently delete ALL Patients, Visits, Invoices (and all details in them), and Appointments data from Google Sheets, Google Drive, and this device. Enter Admin Password to confirm:',
+      confirmLabel: 'Delete All Data',
+      confirmColor: const Color(0xFFDC2626),
+    );
+    if (confirmedPwd == null || !mounted) return;
+
+    setState(() => _isDeletingAll = true);
+    try {
+      final res = await ApiService.forceDeleteAllOnline(confirmedPwd);
+      if (!mounted) return;
+      if (res['status'] == 'success') {
+        await widget.storage.clearAllDataLocally();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ?? 'All Google Sheet data deleted successfully.'),
+            backgroundColor: const Color(0xFF0F766E),
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(res['message']?.toString() ?? 'Force Delete All failed.'),
+            backgroundColor: const Color(0xFFDC2626),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isDeletingAll = false);
+    }
+  }
 
   void _openInvoice(Invoice inv) {
     showDialog(
@@ -366,9 +404,23 @@ class _AccountsScreenState extends State<AccountsScreen> {
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
-                                        '${inv.id} • ${inv.date} • ${inv.paymentMode}',
+                                        '${inv.id}${inv.opNumber.isNotEmpty ? " • OP: ${inv.opNumber}" : ""} • ${inv.date} • ${inv.paymentMode}',
                                         style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                                       ),
+                                      if (inv.treatment.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Treatment: ${inv.treatment}',
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppTheme.primaryTeal),
+                                        ),
+                                      ],
+                                      if (inv.customCharges.isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Extra: ${inv.customCharges.map((c) => "${c.title}: ₹${c.amount.toStringAsFixed(0)}").join(", ")}',
+                                          style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -417,6 +469,58 @@ class _AccountsScreenState extends State<AccountsScreen> {
                       );
                     },
                   ),
+                const SizedBox(height: 20),
+
+                // Admin Sheet Management (Force Delete All)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFFECACA), width: 1.5),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(Icons.warning_amber_rounded, color: Color(0xFF991B1B), size: 22),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Admin Sheet Management (Danger Zone)',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF991B1B)),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Permanently delete all Patients, Visits, Invoices (and all details in them), and Appointments from Google Sheets, Google Drive & local cache. Requires Admin Password confirmation.',
+                        style: TextStyle(fontSize: 12, color: Color(0xFF7F1D1D), height: 1.35),
+                      ),
+                      const SizedBox(height: 12),
+                      ElevatedButton.icon(
+                        onPressed: _isDeletingAll ? null : _handleForceDeleteAll,
+                        icon: _isDeletingAll
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.delete_forever_rounded, size: 18),
+                        label: Text(_isDeletingAll ? 'Deleting Sheet Data...' : 'Force Delete All Sheet Data'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFDC2626),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 20),
               ],
             ),

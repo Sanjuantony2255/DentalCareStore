@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/patient.dart';
-import '../models/invoice.dart';
 import '../services/storage_service.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/invoice_receipt_dialog.dart';
 import '../constants/treatments.dart';
 
 class RegistrationScreen extends StatefulWidget {
   final StorageService storage;
   final VoidCallback? onNavigateToAppointments;
+  final VoidCallback? onNavigateToDoctor;
   final Patient? initialPatient;
 
   const RegistrationScreen({
     super.key,
     required this.storage,
     this.onNavigateToAppointments,
+    this.onNavigateToDoctor,
     this.initialPatient,
   });
 
@@ -29,6 +29,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   bool _isRevisit = false;
   bool _isAlreadyRegistered = false;
+  bool _opAutoFilled = false;
+  bool _manualOpMode = false;
+  bool _isCheckingPatient = false;
+  String? _checkStatusMessage;
+  bool _checkStatusSuccess = false;
   String? _suggestedOpNumber;
   String? _suggestedPatientName;
   DateTime _selectedDate = DateTime.now();
@@ -39,20 +44,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _ageController = TextEditingController();
   final _emailController = TextEditingController();
   final _addressController = TextEditingController();
-  final _treatmentController = TextEditingController();
   final _chiefComplaintController = TextEditingController();
-  final _diseaseHistoryController = TextEditingController();
   final _drugAllergiesController = TextEditingController();
-  final _consultationController = TextEditingController();
-  final _xrayController = TextEditingController();
-  final _pharmacyController = TextEditingController();
-  final _notesController = TextEditingController();
   bool _isSubmitting = false;
 
   @override
   void initState() {
     super.initState();
     _dateController.text = DateFormat('yyyy-MM-dd').format(_selectedDate);
+    widget.storage.addListener(_onStorageUpdated);
     if (widget.initialPatient != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -62,15 +62,19 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
   }
 
+  void _onStorageUpdated() {
+    if (!mounted) return;
+    if (_phoneController.text.trim().isNotEmpty || _nameController.text.trim().isNotEmpty) {
+      if (_opController.text.trim().isEmpty || _ageController.text.trim().isEmpty || _addressController.text.trim().isEmpty) {
+        _checkExistingPatient();
+      }
+    }
+  }
+
   String _gender = 'Male';
   String _doctor = kClinicDoctors[0];
   final _manualDoctorController = TextEditingController();
   String _medicalHistory = 'No Significant Medical History';
-  String _paymentMode = 'UPI / Online';
-
-  final _treatmentChargeController = TextEditingController();
-  final List<Map<String, TextEditingController>> _customChargeRows = [];
-  String? _selectedChargeDropdown;
 
   final List<String> _medicalHistoryOptions = [
     'No Significant Medical History',
@@ -82,15 +86,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     'Pregnant / Lactating',
   ];
 
-  final List<String> _paymentModes = [
-    'Cash',
-    'UPI / Online',
-    'Card',
-    'Payment Pending',
-  ];
-
   @override
   void dispose() {
+    widget.storage.removeListener(_onStorageUpdated);
     _dateController.dispose();
     _nameController.dispose();
     _phoneController.dispose();
@@ -98,20 +96,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _ageController.dispose();
     _emailController.dispose();
     _addressController.dispose();
-    _treatmentController.dispose();
     _chiefComplaintController.dispose();
-    _diseaseHistoryController.dispose();
     _drugAllergiesController.dispose();
     _manualDoctorController.dispose();
-    _consultationController.dispose();
-    _treatmentChargeController.dispose();
-    _xrayController.dispose();
-    _pharmacyController.dispose();
-    _notesController.dispose();
-    for (final row in _customChargeRows) {
-      row['title']?.dispose();
-      row['amount']?.dispose();
-    }
     super.dispose();
   }
 
@@ -131,81 +118,74 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
   }
 
-  double get _totalAmount {
-    final c = double.tryParse(_consultationController.text) ?? 0.0;
-    final t = double.tryParse(_treatmentChargeController.text) ?? 0.0;
-    final x = double.tryParse(_xrayController.text) ?? 0.0;
-    final p = double.tryParse(_pharmacyController.text) ?? 0.0;
-    double customs = 0.0;
-    for (final row in _customChargeRows) {
-      customs += double.tryParse(row['amount']?.text ?? '') ?? 0.0;
-    }
-    return c + t + x + p + customs;
-  }
-
-  void _addCustomChargeRow([String title = '', String amount = '']) {
-    setState(() {
-      _customChargeRows.add({
-        'title': TextEditingController(text: title),
-        'amount': TextEditingController(text: amount),
-      });
-    });
-  }
-
-  void _removeCustomChargeRow(int index) {
-    setState(() {
-      if (index >= 0 && index < _customChargeRows.length) {
-        final removed = _customChargeRows.removeAt(index);
-        removed['title']?.dispose();
-        removed['amount']?.dispose();
-      }
-    });
-  }
-
   void _checkExistingPatient() {
-    final cleanName = _nameController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
-    if (qDigits.length >= 10 && cleanName.length >= 2) {
-      final existing = widget.storage.patients.firstWhere(
-        (p) {
-          final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-          final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-          final phoneMatch = pDigits.isNotEmpty &&
-              (pDigits == qDigits || (pDigits.length >= 10 && qDigits.length >= 10 && pDigits.endsWith(qDigits.substring(qDigits.length - 10))));
-          final nameMatch = pName.isNotEmpty && pName == cleanName;
-          return phoneMatch && nameMatch;
-        },
-        orElse: () => Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: ''),
-      );
-      if (existing.id.isNotEmpty) {
-        final op = existing.opNumber.isNotEmpty ? existing.opNumber : 'OP-${existing.id.replaceAll(RegExp(r'\D'), '')}';
-        setState(() {
-          _isAlreadyRegistered = true;
-          _suggestedOpNumber = op;
-          _suggestedPatientName = existing.name;
-          _opController.text = op;
-        });
-        if (!_isRevisit) {
-          _populatePatientData(existing);
-        }
-        return;
+    final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
+    final nameVal = _nameController.text.trim();
+    final opQuery = _opController.text.trim();
+    final opKey = ApiService.normalizeOpKey(opQuery);
+
+    List<Patient> matches = [];
+    if (_isRevisit) {
+      if (q10.isNotEmpty) {
+        matches = widget.storage.patients.where((p) =>
+          ApiService.samePatientIdentity(p, name: nameVal, phone: _phoneController.text)
+        ).toList();
+      } else if (opKey.length >= 3 && !_opAutoFilled && nameVal.isEmpty) {
+        matches = widget.storage.patients.where((p) {
+          final pKey = ApiService.normalizeOpKey(p.opNumber);
+          return p.opNumber.trim().isNotEmpty &&
+              (p.opNumber.trim().toLowerCase() == opQuery.toLowerCase() || pKey == opKey);
+        }).toList();
       }
-    } else if (qDigits.length >= 10 && cleanName.isEmpty) {
-      final matches = widget.storage.patients.where((p) {
-        final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-        return pDigits.isNotEmpty && (pDigits == qDigits || (pDigits.length >= 10 && qDigits.length >= 10 && pDigits.endsWith(qDigits.substring(qDigits.length - 10))));
+    } else if (q10.isNotEmpty && nameVal.length >= 2) {
+      // On New Patient registration page, require both phone and exact/matching name
+      // so family members sharing a phone number do not collide or auto-lock OP.
+      final cleanQName = nameVal.toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+      matches = widget.storage.patients.where((p) {
+        final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+        return pName == cleanQName &&
+            ApiService.samePatientIdentity(p, name: nameVal, phone: _phoneController.text);
       }).toList();
-      if (matches.length == 1 && !_isRevisit) {
-        final p = matches.first;
-        final op = p.opNumber.isNotEmpty ? p.opNumber : 'OP-${p.id.replaceAll(RegExp(r'\D'), '')}';
-        setState(() {
-          _isAlreadyRegistered = true;
-          _suggestedOpNumber = op;
-          _suggestedPatientName = p.name;
-        });
-        _populatePatientData(p);
-        return;
+    }
+
+    if (matches.isNotEmpty) {
+      String op = '';
+      int bestAge = 0;
+      String bestAddr = '';
+      final matched = matches.firstWhere(
+        (p) => p.opNumber.trim().isNotEmpty,
+        orElse: () => matches.first,
+      );
+      for (final m in matches) {
+        if (op.isEmpty && m.opNumber.trim().isNotEmpty) op = m.opNumber.trim();
+        if (bestAge == 0 && m.age > 0) bestAge = m.age;
+        if (bestAddr.isEmpty && m.address.trim().isNotEmpty) bestAddr = m.address.trim();
       }
+      final hasUserTypedOp = _opController.text.trim().isNotEmpty && !_opAutoFilled;
+      setState(() {
+        _isAlreadyRegistered = true;
+        _suggestedOpNumber = op.isNotEmpty ? op : null;
+        _suggestedPatientName = matched.name;
+        if (op.isNotEmpty && (_isRevisit || !hasUserTypedOp)) {
+          _opController.text = op;
+          _opAutoFilled = true;
+        }
+        if (_ageController.text.trim().isEmpty && bestAge > 0) {
+          _ageController.text = bestAge.toString();
+        }
+        if (_addressController.text.trim().isEmpty && bestAddr.isNotEmpty) {
+          _addressController.text = bestAddr;
+        }
+      });
+      if (_isRevisit && nameVal.isEmpty) {
+        _populatePatientData(matched.copyWith(
+          opNumber: op.isNotEmpty ? op : matched.opNumber,
+          age: bestAge > 0 ? bestAge : matched.age,
+          address: bestAddr.isNotEmpty ? bestAddr : matched.address,
+        ));
+      }
+      return;
     }
 
     if (_isAlreadyRegistered) {
@@ -213,7 +193,142 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         _isAlreadyRegistered = false;
         _suggestedOpNumber = null;
         _suggestedPatientName = null;
+        if (_opAutoFilled) {
+          _opController.clear();
+          _opAutoFilled = false;
+        }
       });
+    }
+  }
+
+  /// Checks Google Sheets & local patient directory by matching Name + Phone (or OP Number), then autofills OP, Age & Address.
+  Future<void> _handleCheckPatientPressed() async {
+    final nameVal = _nameController.text.trim();
+    final phoneVal = _phoneController.text.trim();
+    final opVal = _opController.text.trim();
+    final qDigits = phoneVal.replaceAll(RegExp(r'\D'), '');
+    final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
+    final opOnlyLookup = opVal.length >= 3 && nameVal.isEmpty && qDigits.isEmpty;
+
+    if (!opOnlyLookup && (nameVal.length < 2 || q10.length < 10)) {
+      setState(() {
+        _checkStatusSuccess = false;
+        _checkStatusMessage = 'Please enter Full Name and a 10-digit Phone Number to check the patient.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isCheckingPatient = true;
+      _checkStatusMessage = null;
+    });
+
+    try {
+      Patient? matched;
+
+      // 1. Query cloud search by phone or OP first for fresh sheet data
+      final cloudQuery = q10.isNotEmpty ? q10 : opVal;
+      final cloudResults = await ApiService.searchPatientsInCloud(cloudQuery);
+      final cloudMatches = cloudResults.where((p) =>
+        opOnlyLookup
+            ? ApiService.samePatientIdentity(p, opNumber: opVal)
+            : ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
+      ).toList();
+
+      if (cloudMatches.isNotEmpty) {
+        matched = cloudMatches.firstWhere(
+          (p) => p.opNumber.trim().isNotEmpty,
+          orElse: () => cloudMatches.first,
+        );
+      }
+
+      // 2. Sync full sheet directory if not found yet (or to enrich missing OP/age/address)
+      if (matched == null || matched.opNumber.trim().isEmpty || matched.age == 0 || matched.address.trim().isEmpty) {
+        await widget.storage.syncWithCloud();
+        final localMatches = widget.storage.patients.where((p) =>
+          opOnlyLookup
+              ? ApiService.samePatientIdentity(p, opNumber: opVal)
+              : ApiService.samePatientIdentity(p, name: nameVal, phone: phoneVal)
+        ).toList();
+        if (localMatches.isNotEmpty) {
+          final bestLocal = localMatches.firstWhere(
+            (p) => p.opNumber.trim().isNotEmpty,
+            orElse: () => localMatches.first,
+          );
+          if (matched == null) {
+            matched = bestLocal;
+          } else {
+            matched = Patient(
+              id: matched.id.isNotEmpty ? matched.id : bestLocal.id,
+              opNumber: matched.opNumber.trim().isNotEmpty ? matched.opNumber : bestLocal.opNumber,
+              name: matched.name.isNotEmpty ? matched.name : bestLocal.name,
+              phone: matched.phone.isNotEmpty ? matched.phone : bestLocal.phone,
+              dob: matched.dob.isNotEmpty ? matched.dob : bestLocal.dob,
+              age: matched.age > 0 ? matched.age : bestLocal.age,
+              address: matched.address.trim().isNotEmpty ? matched.address : bestLocal.address,
+              gender: matched.gender.isNotEmpty ? matched.gender : bestLocal.gender,
+              doctor: matched.doctor.isNotEmpty ? matched.doctor : bestLocal.doctor,
+              registrationDate: matched.registrationDate.isNotEmpty ? matched.registrationDate : bestLocal.registrationDate,
+              visits: bestLocal.visits.isNotEmpty ? bestLocal.visits : matched.visits,
+            );
+          }
+        }
+      }
+
+      if (!mounted) return;
+
+      if (matched != null) {
+        final op = matched.opNumber.trim();
+        final filledParts = <String>[];
+        setState(() {
+          _isRevisit = true;
+          _isAlreadyRegistered = true;
+          _suggestedPatientName = matched!.name;
+          _suggestedOpNumber = op.isNotEmpty ? op : null;
+          if (_nameController.text.trim().isEmpty && matched.name.trim().isNotEmpty) {
+            _nameController.text = matched.name.trim();
+          }
+          if (_phoneController.text.trim().isEmpty && matched.phone.trim().isNotEmpty) {
+            _phoneController.text = matched.phone.trim();
+          }
+          if (op.isNotEmpty) {
+            _opController.text = op;
+            _opAutoFilled = true;
+            filledParts.add('OP: $op');
+          }
+          if (matched.age > 0) {
+            _ageController.text = matched.age.toString();
+            filledParts.add('Age: ${matched.age}');
+          }
+          if (matched.address.trim().isNotEmpty) {
+            _addressController.text = matched.address.trim();
+            filledParts.add('Address');
+          }
+          if (matched.gender.trim().isNotEmpty) {
+            _gender = matched.gender.trim();
+          }
+          _checkStatusSuccess = true;
+          _checkStatusMessage = filledParts.isNotEmpty
+              ? 'Existing patient found (${matched.name})! Auto-filled ${filledParts.join(', ')}.'
+              : 'Existing patient found (${matched.name}), but OP, Age, and Address are blank in sheet.';
+        });
+      } else {
+        setState(() {
+          _checkStatusSuccess = false;
+          _checkStatusMessage = 'No existing patient found matching Name "$nameVal" & Phone "$phoneVal".';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _checkStatusSuccess = false;
+          _checkStatusMessage = 'Could not reach sheet right now; checked local records.';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isCheckingPatient = false);
+      }
     }
   }
 
@@ -226,15 +341,30 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   void _populatePatientData(Patient existing) {
-    final op = existing.opNumber.isNotEmpty ? existing.opNumber : 'OP-${existing.id.replaceAll(RegExp(r'\D'), '')}';
+    String op = existing.opNumber.trim();
+    if (op.isEmpty) {
+      for (final p in widget.storage.patients) {
+        if (p.opNumber.trim().isNotEmpty &&
+            ApiService.samePatientIdentity(p, name: existing.name, phone: existing.phone)) {
+          op = p.opNumber.trim();
+          break;
+        }
+      }
+    }
     setState(() {
       _isRevisit = true;
       _isAlreadyRegistered = true;
-      _suggestedOpNumber = op;
+      _suggestedOpNumber = op.isNotEmpty ? op : null;
       _suggestedPatientName = existing.name;
       _nameController.text = existing.name;
       _phoneController.text = existing.phone;
-      _opController.text = op;
+      if (op.isNotEmpty) {
+        _opController.text = op;
+        _opAutoFilled = true;
+      } else if (_opAutoFilled) {
+        _opController.clear();
+        _opAutoFilled = false;
+      }
       _ageController.text = existing.age > 0 ? existing.age.toString() : '';
       _emailController.text = existing.email;
       _addressController.text = existing.address;
@@ -249,12 +379,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (existing.diseaseHistory.contains(' - ')) {
         final parts = existing.diseaseHistory.split(' - ');
         _chiefComplaintController.text = parts[0].trim();
-        _treatmentController.text = parts.sublist(1).join(' - ').trim();
       } else {
-        _treatmentController.text = existing.diseaseHistory;
         _chiefComplaintController.text = '';
       }
-      _diseaseHistoryController.text = existing.diseaseHistory;
       _drugAllergiesController.text = existing.drugAllergies == 'None' ? '' : existing.drugAllergies;
       if (_medicalHistoryOptions.contains(existing.medicalHistory)) {
         _medicalHistory = existing.medicalHistory;
@@ -379,128 +506,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     );
   }
 
-  void _openTreatmentPickerModal() {
-    final searchCtrl = TextEditingController();
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final query = searchCtrl.text.trim().toLowerCase();
-          final filteredTreatments = kDentalTreatments.where((t) {
-            if (query.isEmpty) return true;
-            return t.toLowerCase().contains(query);
-          }).toList();
-
-          return Padding(
-            padding: EdgeInsets.only(
-              top: 20,
-              left: 20,
-              right: 20,
-              bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            ),
-            child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.7,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Select Dental Treatment',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: searchCtrl,
-                    autofocus: true,
-                    decoration: InputDecoration(
-                      hintText: 'Search from ${kDentalTreatments.length} treatments (e.g. RCT, CROWN, ALIGNER)...',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      suffixIcon: searchCtrl.text.isNotEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.clear, size: 18),
-                              onPressed: () {
-                                searchCtrl.clear();
-                                setModalState(() {});
-                              },
-                            )
-                          : null,
-                    ),
-                    onChanged: (_) => setModalState(() {}),
-                  ),
-                  const SizedBox(height: 12),
-                  Expanded(
-                    child: filteredTreatments.isEmpty
-                        ? const Center(child: Text('No treatments matched your search.'))
-                        : ListView.separated(
-                            itemCount: filteredTreatments.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 6),
-                            itemBuilder: (context, idx) {
-                              final treatment = filteredTreatments[idx];
-                              final isSelected = _treatmentController.text == treatment;
-
-                              return ListTile(
-                                leading: Container(
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: isSelected ? AppTheme.primaryTeal : AppTheme.primarySubtle,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: Icon(
-                                    Icons.healing_outlined,
-                                    size: 16,
-                                    color: isSelected ? Colors.white : AppTheme.primaryDark,
-                                  ),
-                                ),
-                                title: Text(
-                                  treatment,
-                                  style: TextStyle(
-                                    fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                                    color: isSelected ? AppTheme.primaryDark : const Color(0xFF0F172A),
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                trailing: isSelected
-                                    ? const Icon(Icons.check_circle, color: AppTheme.primaryTeal, size: 20)
-                                    : null,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  side: BorderSide(
-                                    color: isSelected ? AppTheme.primaryTeal : const Color(0xFFE2E8F0),
-                                  ),
-                                ),
-                                onTap: () {
-                                  Navigator.pop(ctx);
-                                  setState(() {
-                                    _treatmentController.text = treatment;
-                                  });
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Future<void> _submitForm() async {
     if (!_formKey.currentState!.validate()) return;
 
@@ -510,43 +515,102 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     final selectedDateStr = _dateController.text.trim().isNotEmpty
         ? _dateController.text.trim()
         : DateFormat('yyyy-MM-dd').format(_selectedDate);
-    final invId = 'INV-${now.year}-${DateFormat('MMddHHmm').format(now)}';
+    final visitId = 'VIS-${DateFormat('yyyyMMdd').format(now)}-${1000 + (now.millisecondsSinceEpoch % 9000)}';
 
-    final cleanName = _nameController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     final qDigits = _phoneController.text.replaceAll(RegExp(r'\D'), '');
-    final currentOp = _opController.text.trim();
+    final q10 = qDigits.length >= 10 ? qDigits.substring(qDigits.length - 10) : '';
 
-    // Look up existing patient: by current OP or exact phone + full name match
-    final existing = widget.storage.patients.firstWhere(
-      (p) {
-        if (currentOp.isNotEmpty && p.opNumber.trim().toLowerCase() == currentOp.toLowerCase()) {
-          return true;
+    // 1. Check returning patient identity by Phone + Name first
+    final enteredOp = _opController.text.trim();
+    final cleanInputName = _nameController.text.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    Patient existing = Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: '');
+    if (q10.isNotEmpty) {
+      final identityMatches = widget.storage.patients.where((p) {
+        if (!_isRevisit && enteredOp.isNotEmpty && p.opNumber.trim().isNotEmpty &&
+            ApiService.normalizeOpKey(p.opNumber) != ApiService.normalizeOpKey(enteredOp)) {
+          final pCleanName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+          if (pCleanName != cleanInputName) return false;
         }
-        final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-        final pName = p.name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-        final phoneMatch = pDigits.isNotEmpty && qDigits.isNotEmpty &&
-            (pDigits == qDigits || (pDigits.length >= 10 && qDigits.length >= 10 && pDigits.endsWith(qDigits.substring(qDigits.length - 10))));
-        final nameMatch = pName.isNotEmpty && cleanName.isNotEmpty && pName == cleanName;
-        return phoneMatch && nameMatch;
-      },
-      orElse: () => Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: ''),
-    );
-
-    String opNumber = _opController.text.trim();
-    if (existing.id.isNotEmpty) {
-      final foundOp = existing.opNumber.isNotEmpty ? existing.opNumber : 'OP-${existing.id.replaceAll(RegExp(r'\D'), '')}';
-      opNumber = foundOp;
-      _opController.text = foundOp;
-      _isRevisit = true;
-    } else if (opNumber.isEmpty) {
-      final pfx = DateFormat('yyMM').format(now);
-      final randomSuffix = 1000 + (now.millisecondsSinceEpoch % 9000);
-      opNumber = 'OP-$pfx-$randomSuffix';
+        return ApiService.samePatientIdentity(p, name: _nameController.text, phone: _phoneController.text);
+      }).toList();
+      if (identityMatches.isNotEmpty) {
+        existing = identityMatches.firstWhere(
+          (p) => p.opNumber.trim().isNotEmpty,
+          orElse: () => identityMatches.first,
+        );
+      }
     }
 
-    final patientId = (_isRevisit || existing.id.isNotEmpty) && opNumber.isNotEmpty
-        ? 'PAT-$opNumber'
-        : 'PAT-${DateFormat('ddHHmm').format(now)}';
+    // 2. Enforce unique OP number per customer
+    if (enteredOp.isNotEmpty) {
+      final opKey = ApiService.normalizeOpKey(enteredOp);
+      final opOwner = widget.storage.patients.firstWhere(
+        (p) => p.opNumber.trim().isNotEmpty &&
+            (p.opNumber.trim().toLowerCase() == enteredOp.toLowerCase() ||
+                (opKey.isNotEmpty && ApiService.normalizeOpKey(p.opNumber) == opKey)),
+        orElse: () => Patient(id: '', opNumber: '', name: '', phone: '', gender: '', doctor: '', registrationDate: ''),
+      );
+      if (opOwner.id.isNotEmpty) {
+        final samePerson = ApiService.samePatientIdentity(
+          opOwner,
+          name: _nameController.text,
+          phone: _phoneController.text,
+        );
+        if (!samePerson) {
+          setState(() => _isSubmitting = false);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text('OP Number "$enteredOp" is already assigned to ${opOwner.name}. Please enter a unique OP Number or clear it to auto-assign.'),
+                backgroundColor: Colors.red.shade700,
+              ),
+            );
+          }
+          return;
+        }
+        if (existing.id.isEmpty) {
+          existing = opOwner;
+        }
+      }
+    }
+
+    // 3. Resolve fixed OP: keep existing permanent OP if established, else keep user-entered OP, else generate unique OP
+    String opNumber = '';
+    if (existing.id.isNotEmpty && existing.opNumber.trim().isNotEmpty) {
+      _isRevisit = true;
+      opNumber = existing.opNumber.trim();
+    } else if (existing.id.isNotEmpty) {
+      _isRevisit = true;
+      opNumber = enteredOp;
+    } else {
+      opNumber = enteredOp;
+    }
+
+    if (opNumber.isEmpty) {
+      final pfx = DateFormat('yyMM').format(now);
+      final usedOps = widget.storage.patients
+          .map((p) => p.opNumber.trim().toLowerCase())
+          .where((o) => o.isNotEmpty)
+          .toSet();
+      int seq = 1000 + (now.millisecondsSinceEpoch % 9000);
+      for (int attempt = 0; attempt < 50; attempt++) {
+        final candidate = 'OP-$pfx-${seq + attempt}';
+        if (!usedOps.contains(candidate.toLowerCase())) {
+          opNumber = candidate;
+          break;
+        }
+      }
+      if (opNumber.isEmpty) {
+        opNumber = 'OP-$pfx-${now.millisecondsSinceEpoch % 100000}';
+      }
+    }
+    _opController.text = opNumber;
+
+    final patientId = existing.id.isNotEmpty
+        ? existing.id
+        : (opNumber.isNotEmpty
+            ? 'PAT-$opNumber'
+            : 'PAT-${DateFormat('ddHHmm').format(now)}');
 
     final effectiveDoctor = _doctor == 'Other (Type Manually)'
         ? (_manualDoctorController.text.trim().isNotEmpty
@@ -554,13 +618,19 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             : 'Attending Doctor')
         : _doctor;
 
-    final combinedTreatments = [
-      _chiefComplaintController.text.trim(),
-      _treatmentController.text.trim(),
-    ].where((s) => s.isNotEmpty).join(' - ');
-    final effectiveDisease = combinedTreatments.isNotEmpty
-        ? combinedTreatments
-        : _diseaseHistoryController.text.trim();
+    final complaintVal = _chiefComplaintController.text.trim();
+
+    final newVisit = VisitRecord(
+      visitId: visitId,
+      date: selectedDateStr,
+      doctor: effectiveDoctor,
+      notes: complaintVal,
+      chiefComplaint: complaintVal,
+      treatment: '',
+      invoiceId: '',
+      status: 'Pending',
+      amount: 0.0,
+    );
 
     final patient = Patient(
       id: patientId,
@@ -574,67 +644,144 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       doctor: effectiveDoctor,
       medicalHistory: _medicalHistory == 'No Significant Medical History' ? '' : _medicalHistory,
       drugAllergies: _drugAllergiesController.text.trim(),
-      diseaseHistory: effectiveDisease,
+      diseaseHistory: complaintVal,
       registrationDate: selectedDateStr,
+      totalVisits: 1,
+      totalBilled: 0.0,
+      visits: [newVisit],
     );
 
-    final customChargesList = _customChargeRows
-        .map((r) => CustomChargeItem(
-              title: r['title']?.text.trim() ?? '',
-              amount: double.tryParse(r['amount']?.text.trim() ?? '') ?? 0.0,
-            ))
-        .where((c) => c.title.isNotEmpty || c.amount > 0)
-        .toList();
-
-    final tChargeVal = double.tryParse(_treatmentChargeController.text) ?? 0.0;
-    final invoice = Invoice(
-      id: invId,
-      patientName: patient.name,
-      phone: patient.phone,
-      doctor: effectiveDoctor,
-      date: selectedDateStr,
-      address: patient.address,
-      opNumber: patient.opNumber,
-      consultationCharge: double.tryParse(_consultationController.text) ?? 0.0,
-      treatmentCharge: tChargeVal,
-      treatment: _treatmentController.text.trim().isNotEmpty
-          ? _treatmentController.text.trim()
-          : effectiveDisease,
-      treatmentNos: 1,
-      treatmentRate: tChargeVal,
-      xrayCharge: double.tryParse(_xrayController.text) ?? 0.0,
-      pharmacyCharge: double.tryParse(_pharmacyController.text) ?? 0.0,
-      customCharges: customChargesList,
-      totalAmount: _totalAmount,
-      paymentMode: _paymentMode,
-      notes: _notesController.text.trim(),
-    );
-
-    // Save locally
+    // Save locally immediately for Doctor
     await widget.storage.savePatient(patient);
-    await widget.storage.saveInvoice(invoice);
 
-    // Background sync attempt
-    ApiService.syncRegistrationOnline(patient, invoice);
+    // Sync online with Google Sheet (staff intake only, no invoice yet)
+    ApiService.syncRegistrationOnlineWithResult(
+      patient,
+      null,
+      staffIntakeOnly: true,
+      visitId: visitId,
+      visitStatus: 'Pending',
+      chiefComplaint: complaintVal,
+    ).then((result) async {
+      if (result != null) {
+        final serverOp = (result['invoice'] is Map ? result['invoice']['opNumber'] : result['opNumber'])?.toString().trim() ?? '';
+        if (serverOp.isNotEmpty && serverOp != patient.opNumber) {
+          await widget.storage.updatePatientAndInvoiceOp(patient.id, '', serverOp);
+        }
+        await Future.delayed(const Duration(seconds: 2));
+        await widget.storage.syncWithCloud();
+      } else {
+        await widget.storage.queuePendingRegistration(
+          patient,
+          null,
+          action: 'patientRegistration',
+          staffIntakeOnly: true,
+          visitId: visitId,
+          visitStatus: 'Pending',
+          chiefComplaint: complaintVal,
+        );
+      }
+    });
 
     setState(() => _isSubmitting = false);
 
     if (!mounted) return;
 
-    // Show Invoice Dialog
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => InvoiceReceiptDialog(invoice: invoice),
-    );
+    final savedName = patient.name;
+    final savedOp = patient.opNumber;
+    final wasRevisit = _isRevisit;
 
     // Reset Form for next patient
     _resetForm();
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                color: Color(0xFFECFDF5),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.check_circle, color: AppTheme.primaryTeal, size: 26),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                wasRevisit ? 'Revisit Details Saved!' : 'Patient Details Saved!',
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Patient "$savedName" (OP: $savedOp) has been saved and queued for the Doctor.',
+              style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155), height: 1.4),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFFDE68A)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.medical_services_outlined, size: 18, color: Color(0xFFB45309)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Status: Pending Doctor Treatment & Invoice',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (widget.onNavigateToDoctor != null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.onNavigateToDoctor!();
+              },
+              icon: const Icon(Icons.medical_information_outlined, size: 18),
+              label: const Text('Doctor Page'),
+            ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryTeal,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Register Next Patient'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _resetForm() {
     _formKey.currentState?.reset();
     _isRevisit = false;
+    _isAlreadyRegistered = false;
+    _opAutoFilled = false;
+    _manualOpMode = false;
+    _isCheckingPatient = false;
+    _checkStatusMessage = null;
+    _checkStatusSuccess = false;
+    _suggestedOpNumber = null;
+    _suggestedPatientName = null;
     _selectedDate = DateTime.now();
     _dateController.text = DateFormat('yyyy-MM-dd').format(_selectedDate);
     _nameController.clear();
@@ -643,28 +790,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _ageController.clear();
     _emailController.clear();
     _addressController.clear();
-    _treatmentController.clear();
     _chiefComplaintController.clear();
-    _diseaseHistoryController.clear();
     _drugAllergiesController.clear();
     _medicalHistory = 'No Significant Medical History';
-    _notesController.clear();
-    _consultationController.clear();
-    _treatmentChargeController.clear();
-    _xrayController.clear();
-    _pharmacyController.clear();
-    for (final row in _customChargeRows) {
-      row['title']?.dispose();
-      row['amount']?.dispose();
-    }
-    _customChargeRows.clear();
-    _selectedChargeDropdown = null;
     setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
-    final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
 
     return Scaffold(
       body: SingleChildScrollView(
@@ -739,7 +872,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   children: [
                     Expanded(
                       child: GestureDetector(
-                        onTap: () => setState(() => _isRevisit = false),
+                        onTap: () => setState(() {
+                          _isRevisit = false;
+                          _isAlreadyRegistered = false;
+                          _suggestedOpNumber = null;
+                          _suggestedPatientName = null;
+                          if (_opAutoFilled) {
+                            _opAutoFilled = false;
+                            _opController.clear();
+                          }
+                        }),
                         child: Container(
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           decoration: BoxDecoration(
@@ -928,6 +1070,66 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter patient name' : null,
                         onChanged: _onNameChanged,
                       ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _isCheckingPatient ? null : _handleCheckPatientPressed,
+                          icon: _isCheckingPatient
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                )
+                              : const Icon(Icons.person_search, size: 19),
+                          label: Text(
+                            _isCheckingPatient ? 'Checking Sheet...' : 'Check the Patient',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0F766E),
+                            side: const BorderSide(color: Color(0xFF0F766E), width: 1.3),
+                            backgroundColor: const Color(0xFFF0FDFA),
+                            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          ),
+                        ),
+                      ),
+                      if (_checkStatusMessage != null) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: _checkStatusSuccess ? const Color(0xFFECFDF5) : const Color(0xFFFFFBEB),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: _checkStatusSuccess ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
+                            ),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                _checkStatusSuccess ? Icons.check_circle_outline : Icons.info_outline,
+                                size: 17,
+                                color: _checkStatusSuccess ? const Color(0xFF047857) : const Color(0xFFB45309),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _checkStatusMessage!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: _checkStatusSuccess ? const Color(0xFF065F46) : const Color(0xFF92400E),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       Row(
                         children: [
@@ -961,18 +1163,77 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ],
                       ),
                       const SizedBox(height: 14),
+                      if (!_isRevisit)
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: _manualOpMode ? const Color(0xFFF0FDFA) : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: _manualOpMode ? AppTheme.primaryTeal : const Color(0xFFE2E8F0),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.edit_note_rounded, size: 18, color: AppTheme.primaryTeal),
+                              const SizedBox(width: 8),
+                              const Expanded(
+                                child: Text(
+                                  'Enter OP Number Manually',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF0F172A)),
+                                ),
+                              ),
+                              Switch.adaptive(
+                                value: _manualOpMode,
+                                activeTrackColor: AppTheme.primaryTeal,
+                                onChanged: (val) {
+                                  setState(() {
+                                    _manualOpMode = val;
+                                    if (val) {
+                                      _opAutoFilled = false;
+                                    }
+                                  });
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
                       Row(
                         children: [
                           Expanded(
                             child: TextFormField(
                               controller: _opController,
+                              readOnly: _isRevisit,
+                              onChanged: (val) {
+                                if (_isRevisit) return;
+                                if (_opAutoFilled) {
+                                  setState(() => _opAutoFilled = false);
+                                }
+                                if (!_manualOpMode && val.trim().isNotEmpty) {
+                                  setState(() => _manualOpMode = true);
+                                }
+                              },
                               decoration: InputDecoration(
-                                labelText: 'OP / Record Number',
+                                labelText: _isRevisit
+                                    ? 'Fixed OP Number (Locked)'
+                                    : (_manualOpMode ? 'Manual OP Number' : 'OP / Record Number'),
                                 prefixIcon: const Icon(Icons.tag, size: 20),
-                                hintText: 'OP-401',
-                                helperText: _isAlreadyRegistered && (_suggestedOpNumber?.isNotEmpty ?? false)
-                                    ? 'Auto-filled suggested OP'
+                                suffixIcon: _isRevisit
+                                    ? const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0F766E))
                                     : null,
+                                filled: _isRevisit,
+                                fillColor: _isRevisit ? const Color(0xFFF1F5F9) : null,
+                                hintText: _isRevisit
+                                    ? 'Select patient to fill OP'
+                                    : (_manualOpMode ? 'Enter custom OP (e.g. OP-101)' : 'Enter OP or leave blank to auto-assign'),
+                                helperText: _isRevisit
+                                    ? (_opController.text.trim().isNotEmpty
+                                        ? 'Fixed OP Number (locked on Revisit)'
+                                        : 'Search & select patient to auto-fill fixed OP')
+                                    : (_manualOpMode
+                                        ? 'Manual OP will be saved & fixed for this patient'
+                                        : 'Unlocked — enter OP or leave blank to auto-assign'),
                                 helperStyle: const TextStyle(
                                   color: Color(0xFF0F766E),
                                   fontWeight: FontWeight.w600,
@@ -1070,371 +1331,44 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           hintText: 'Enter chief complaint (e.g. Toothache, Cavity, Bleeding gums)',
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Treatment',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF475569)),
-                          ),
-                          InkWell(
-                            onTap: _openTreatmentPickerModal,
-                            child: const Text(
-                              'Browse All 58 Treatments →',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.primaryTeal),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            'CONSULTATION',
-                            'SCALING',
-                            'RCT',
-                            'COMPOSITE',
-                            'CROWN PFM',
-                            'POST & CORE',
-                            'NORMAL EXTRACTION',
-                            'CLEAR ALIGNERS',
-                          ].map((t) {
-                            final isSel = _treatmentController.text == t;
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: ActionChip(
-                                label: Text(t, style: TextStyle(fontSize: 11, fontWeight: isSel ? FontWeight.w700 : FontWeight.w500, color: isSel ? AppTheme.primaryDark : const Color(0xFF334155))),
-                                backgroundColor: isSel ? AppTheme.primarySubtle : const Color(0xFFF1F5F9),
-                                side: BorderSide(color: isSel ? AppTheme.primaryTeal : const Color(0xFFCBD5E1)),
-                                onPressed: () => setState(() => _treatmentController.text = t),
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      TextFormField(
-                        controller: _treatmentController,
-                        decoration: InputDecoration(
-                          labelText: 'Treatment',
-                          prefixIcon: const Icon(Icons.medical_services_outlined, size: 20),
-                          hintText: 'Select treatment above or enter treatment',
-                          suffixIcon: IconButton(
-                            icon: const Icon(Icons.list_alt_rounded, color: AppTheme.primaryTeal),
-                            tooltip: 'Browse treatments',
-                            onPressed: _openTreatmentPickerModal,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDFA),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFF99F6E4)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.medical_services_outlined, color: AppTheme.primaryDark, size: 20),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Staff Intake: Save patient details here. The Doctor will enter treatments, billing & generate invoice on the Doctor page.',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryDark),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(height: 20),
 
-              // Section 3: Billing & Charges
-              _sectionTitle('3. Clinical Billing & Charges'),
-              const SizedBox(height: 10),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Charge dropdown: only contains treatment names; charge is in another option
-                      DropdownButtonFormField<String>(
-                        initialValue: _selectedChargeDropdown,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: '🦷 Treatment / Procedure (Charge Dropdown)',
-                          prefixIcon: Icon(Icons.medical_services_outlined, size: 20),
-                        ),
-                        hint: const Text('-- Select Treatment Name --'),
-                        items: kDentalTreatments.toSet().map((treatName) {
-                          return DropdownMenuItem<String>(
-                            value: treatName,
-                            child: Text(
-                              treatName,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (v) {
-                          if (v == null) return;
-                          setState(() {
-                            _selectedChargeDropdown = v;
-                            _treatmentController.text = v;
-                            if (kTreatmentSuggestedCharges.containsKey(v)) {
-                              _treatmentChargeController.text =
-                                  kTreatmentSuggestedCharges[v]!.toStringAsFixed(0);
-                            }
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Consultation Charge
-                      TextFormField(
-                        controller: _consultationController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '🩺 Consultation Charge (₹)',
-                          prefixIcon: Icon(Icons.currency_rupee, size: 20),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _presetChip('Free (₹0)', 0, _consultationController),
-                          _presetChip('₹200', 200, _consultationController),
-                          _presetChip('₹350 (Std)', 350, _consultationController),
-                          _presetChip('₹500 (Spl)', 500, _consultationController),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Treatment Charge
-                      TextFormField(
-                        controller: _treatmentChargeController,
-                        keyboardType: TextInputType.number,
-                        decoration: InputDecoration(
-                          labelText: _treatmentController.text.isNotEmpty
-                              ? '🦷 Treatment Charge: ${_treatmentController.text} (₹)'
-                              : '🦷 Treatment / Procedure Charge (₹)',
-                          prefixIcon: const Icon(Icons.healing_outlined, size: 20),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _presetChip('₹500', 500, _treatmentChargeController),
-                          _presetChip('₹1,000', 1000, _treatmentChargeController),
-                          _presetChip('₹2,500', 2500, _treatmentChargeController),
-                          _presetChip('₹3,000', 3000, _treatmentChargeController),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // X-Ray Charge
-                      TextFormField(
-                        controller: _xrayController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '🩻 X-Ray Examination Charge (₹)',
-                          prefixIcon: Icon(Icons.camera_alt_outlined, size: 20),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _presetChip('No X-Ray (₹0)', 0, _xrayController),
-                          _presetChip('RVG Single (₹200)', 200, _xrayController),
-                          _presetChip('Bite-wing (₹300)', 300, _xrayController),
-                          _presetChip('OPG Panoramic (₹500)', 500, _xrayController),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Pharmacy Charge
-                      TextFormField(
-                        controller: _pharmacyController,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: '💊 Pharmacy / Medicines Charge (₹)',
-                          prefixIcon: Icon(Icons.medication_outlined, size: 20),
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _presetChip('No Meds (₹0)', 0, _pharmacyController),
-                          _presetChip('₹100', 100, _pharmacyController),
-                          _presetChip('₹200', 200, _pharmacyController),
-                          _presetChip('₹350', 350, _pharmacyController),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Custom Charges Section (Add Manually like Treatment)
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                const Expanded(
-                                  child: Text(
-                                    '➕ Custom Charges (Add Manually):',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: Color(0xFF1E293B),
-                                    ),
-                                  ),
-                                ),
-                                ElevatedButton.icon(
-                                  onPressed: () => _addCustomChargeRow(),
-                                  icon: const Icon(Icons.add, size: 14),
-                                  label: const Text('+ Add Charge', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: AppTheme.primaryTeal,
-                                    foregroundColor: Colors.white,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                    minimumSize: Size.zero,
-                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            if (_customChargeRows.isEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  'Tap "+ Add Charge" to add custom procedures, lab fees, or other charges manually.',
-                                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600, fontStyle: FontStyle.italic),
-                                ),
-                              ),
-                            ...List.generate(_customChargeRows.length, (idx) {
-                              final row = _customChargeRows[idx];
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 8),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      flex: 3,
-                                      child: TextFormField(
-                                        controller: row['title'],
-                                        decoration: InputDecoration(
-                                          labelText: 'Charge Description #${idx + 1}',
-                                          hintText: 'e.g. Scaling, Lab Fee',
-                                          isDense: true,
-                                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                        ),
-                                        onChanged: (_) => setState(() {}),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      flex: 2,
-                                      child: TextFormField(
-                                        controller: row['amount'],
-                                        keyboardType: TextInputType.number,
-                                        decoration: const InputDecoration(
-                                          labelText: 'Amount (₹)',
-                                          isDense: true,
-                                          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                                        ),
-                                        onChanged: (_) => setState(() {}),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    IconButton(
-                                      icon: const Icon(Icons.remove_circle, color: Colors.redAccent, size: 22),
-                                      tooltip: 'Remove',
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(),
-                                      onPressed: () => _removeCustomChargeRow(idx),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-
-                      // Payment Mode
-                      DropdownButtonFormField<String>(
-                        initialValue: _paymentMode,
-                        decoration: const InputDecoration(
-                          labelText: 'Payment Mode',
-                          prefixIcon: Icon(Icons.payments_outlined, size: 20),
-                        ),
-                        items: _paymentModes.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
-                        onChanged: (v) => setState(() => _paymentMode = v ?? 'Cash'),
-                      ),
-                      const SizedBox(height: 14),
-
-                      TextFormField(
-                        controller: _notesController,
-                        decoration: const InputDecoration(
-                          labelText: 'Billing Notes / Remarks',
-                          prefixIcon: Icon(Icons.note_alt_outlined, size: 20),
-                          hintText: 'e.g. Paid in full, Next visit in 5 days',
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Total Calculation Box
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF8FAFC),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppTheme.primarySubtle, width: 2),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'TOTAL DUE:',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F172A),
-                              ),
-                            ),
-                            Text(
-                              currency.format(_totalAmount),
-                              style: const TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w900,
-                                color: AppTheme.primaryTeal,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // Action Buttons
+              // Action Button (Save for Staff)
               ElevatedButton.icon(
                 onPressed: _isSubmitting ? null : _submitForm,
                 icon: _isSubmitting
                     ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
-                    : const Icon(Icons.check_circle_outline, size: 20),
+                    : const Icon(Icons.save_rounded, size: 20),
                 label: Text(
                   _isSubmitting
-                      ? 'Processing...'
-                      : (_isRevisit ? 'Complete Revisit & Generate Invoice' : 'Register Patient & Generate Invoice'),
+                      ? 'Saving...'
+                      : (_isRevisit ? 'Save Revisit Details' : 'Save Patient Details'),
                 ),
                 style: ElevatedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1456,57 +1390,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         fontWeight: FontWeight.w700,
         color: Color(0xFF334155),
         letterSpacing: -0.2,
-      ),
-    );
-  }
-
-  Widget _presetChip(String label, double amount, TextEditingController controller) {
-    final curVal = double.tryParse(controller.text);
-    final isSelected = curVal != null && curVal == amount && controller.text.trim().isNotEmpty;
-
-    return InkWell(
-      onTap: () {
-        controller.text = amount.toStringAsFixed(0);
-        setState(() {});
-      },
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: isSelected ? AppTheme.primaryTeal : const Color(0xFFF1F5F9),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: isSelected ? AppTheme.primaryDark : const Color(0xFFCBD5E1),
-            width: isSelected ? 1.5 : 1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: AppTheme.primaryTeal.withValues(alpha: 0.25),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isSelected) ...[
-              const Icon(Icons.check_rounded, size: 13, color: Colors.white),
-              const SizedBox(width: 4),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-                color: isSelected ? Colors.white : const Color(0xFF334155),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

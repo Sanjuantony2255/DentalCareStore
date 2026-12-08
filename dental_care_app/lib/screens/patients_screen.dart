@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:http/http.dart' as http;
 import '../models/patient.dart';
 import '../models/invoice.dart';
+import '../services/api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/empty_state_view.dart';
@@ -63,43 +66,454 @@ class _PatientsScreenState extends State<PatientsScreen> {
     );
   }
 
-  List<Invoice> _getInvoicesForPatient(Patient p) {
-    final pDigits = p.phone.replaceAll(RegExp(r'\D'), '');
-    return widget.storage.invoices.where((inv) {
-      final invDigits = inv.phone.replaceAll(RegExp(r'\D'), '');
-      final phoneMatch = p.phone.isNotEmpty && (inv.phone == p.phone || (pDigits.length >= 8 && invDigits.contains(pDigits)));
-      final nameMatch = inv.patientName.trim().toLowerCase() == p.name.trim().toLowerCase();
-      final opMatch = p.opNumber.isNotEmpty && inv.opNumber.trim().toLowerCase() == p.opNumber.trim().toLowerCase();
-      return phoneMatch || nameMatch || opMatch;
-    }).toList();
+  bool _isPlaceholderInvId(String id) {
+    final c = InvoiceReceiptDialog.cleanBillNo(id).toLowerCase();
+    return c.isEmpty || c == 'sheet' || c == 'inv-sheet';
   }
 
-  Invoice _findOrCreateInvoiceForVisit(Patient p, VisitRecord v) {
-    if (v.invoiceId.isNotEmpty) {
-      final found = widget.storage.invoices.where((i) => i.id == v.invoiceId || i.id.toLowerCase() == v.invoiceId.toLowerCase());
-      if (found.isNotEmpty) return found.first;
+  Invoice _enrichInvoiceWithPatient(Invoice inv, Patient p) {
+    String op = inv.opNumber.isNotEmpty ? inv.opNumber : p.opNumber;
+    String addr = inv.address.isNotEmpty ? inv.address : p.address;
+    String name = inv.patientName.isNotEmpty ? inv.patientName : p.name;
+    String phone = inv.phone.isNotEmpty ? inv.phone : p.phone;
+    String doc = inv.doctor.isNotEmpty && !inv.doctor.contains('Attending') ? inv.doctor : p.doctor;
+    String treatment = inv.treatment;
+    double tCharge = inv.treatmentCharge;
+    double consult = inv.consultationCharge;
+    double xray = inv.xrayCharge;
+    double pharm = inv.pharmacyCharge;
+    double advPay = inv.advancePayment;
+    double balRem = inv.balanceRemaining;
+    List<CustomChargeItem> customs = List.from(inv.customCharges);
+
+    // 1. Try matching with patient visits by non-placeholder invoice ID
+    final cleanInvId = InvoiceReceiptDialog.cleanBillNo(inv.id).toLowerCase();
+    VisitRecord? matchedVisit;
+    if (!_isPlaceholderInvId(inv.id)) {
+      for (final v in p.visits) {
+        if (_isPlaceholderInvId(v.invoiceId)) continue;
+        final cId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
+        if (cId == cleanInvId) {
+          matchedVisit = v;
+          break;
+        }
+      }
     }
-    final match = widget.storage.invoices.where((i) =>
-      i.patientName.toLowerCase() == p.name.toLowerCase() && i.date == v.date
+    // Match by date AND amount if not matched by ID yet (handles same-day revisits accurately)
+    if (matchedVisit == null) {
+      for (final v in p.visits) {
+        if (v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date))) {
+          if ((v.amount - inv.totalAmount).abs() < 1.0) {
+            matchedVisit = v;
+            break;
+          }
+        }
+      }
+    }
+    if (matchedVisit == null && p.visits.length == 1 && (p.visits.first.amount - inv.totalAmount).abs() < 1.0) {
+      matchedVisit = p.visits.first;
+    }
+
+    if (matchedVisit != null) {
+      if (consult <= 0 && matchedVisit.consultationCharge > 0) {
+        consult = matchedVisit.consultationCharge;
+      }
+      if (xray <= 0 && matchedVisit.xrayCharge > 0) {
+        xray = matchedVisit.xrayCharge;
+      }
+      if (pharm <= 0 && matchedVisit.pharmacyCharge > 0) {
+        pharm = matchedVisit.pharmacyCharge;
+      }
+      if (treatment.isEmpty && matchedVisit.notes.isNotEmpty) {
+        treatment = matchedVisit.notes;
+      }
+      if (tCharge <= 0 && matchedVisit.treatmentCharge > 0) {
+        tCharge = matchedVisit.treatmentCharge;
+      }
+      if (advPay <= 0 && matchedVisit.advancePayment > 0) {
+        advPay = matchedVisit.advancePayment;
+      }
+      if (balRem <= 0 && matchedVisit.balanceRemaining > 0) {
+        balRem = matchedVisit.balanceRemaining;
+      }
+      if (customs.isEmpty && matchedVisit.customCharges.isNotEmpty) {
+        customs = List.from(matchedVisit.customCharges);
+      }
+    }
+
+    if (treatment.isEmpty && inv.notes.isNotEmpty) {
+      treatment = inv.notes;
+    }
+
+    final customSum = customs.fold<double>(0.0, (s, c) => s + c.amount);
+    final otherKnown = consult + xray + pharm + customSum;
+
+    if (otherKnown >= inv.totalAmount) {
+      tCharge = 0.0;
+    } else {
+      tCharge = inv.totalAmount - otherKnown;
+    }
+
+    if (treatment.isEmpty && (tCharge > 0 || inv.totalAmount > otherKnown)) {
+      treatment = (matchedVisit != null && matchedVisit.notes.isNotEmpty)
+          ? matchedVisit.notes
+          : (p.diseaseHistory.isNotEmpty ? p.diseaseHistory : 'Dental Treatment & Procedure');
+    }
+
+    final tNos = inv.treatmentNos > 0 ? inv.treatmentNos : 1;
+    final tRate = inv.treatmentRate > 0 ? inv.treatmentRate : (tNos > 0 ? (tCharge / tNos) : tCharge);
+
+    return inv.copyWith(
+      opNumber: op,
+      address: addr,
+      patientName: name,
+      phone: phone,
+      doctor: doc,
+      treatment: treatment,
+      treatmentCharge: tCharge,
+      treatmentNos: tNos,
+      treatmentRate: tRate,
+      consultationCharge: consult,
+      xrayCharge: xray,
+      pharmacyCharge: pharm,
+      advancePayment: advPay,
+      balanceRemaining: balRem,
+      customCharges: customs,
     );
-    if (match.isNotEmpty) return match.first;
+  }
+
+  List<Invoice> _getInvoicesForPatient(Patient p) {
+    final visitInvoiceIds = p.visits
+        .where((v) => !_isPlaceholderInvId(v.invoiceId))
+        .map((v) => InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase())
+        .toSet();
+    final pOpKey = ApiService.normalizeOpKey(p.opNumber);
+
+    final list = <Invoice>[];
+    final seenIds = <String>{};
+
+    for (final rawInv in widget.storage.invoices) {
+      final invOpKey = ApiService.normalizeOpKey(rawInv.opNumber);
+      if (pOpKey.length >= 2 && invOpKey.length >= 2 && pOpKey != invOpKey) {
+        continue;
+      }
+      final cleanInvId = InvoiceReceiptDialog.cleanBillNo(rawInv.id).toLowerCase();
+      final idMatch = !_isPlaceholderInvId(rawInv.id) && visitInvoiceIds.contains(cleanInvId);
+      final identityMatch = ApiService.samePatientIdentity(
+        p,
+        name: rawInv.patientName,
+        phone: rawInv.phone,
+        opNumber: rawInv.opNumber,
+      );
+      if (idMatch || identityMatch) {
+        if (!_isPlaceholderInvId(rawInv.id)) {
+          if (seenIds.contains(cleanInvId)) continue;
+          seenIds.add(cleanInvId);
+        }
+        list.add(_enrichInvoiceWithPatient(rawInv, p));
+      }
+    }
+
+    // Ensure every visit (registration and revisit) with billing is always represented in the invoice list
+    for (int vIdx = 0; vIdx < p.visits.length; vIdx++) {
+      final v = p.visits[vIdx];
+      final validVId = !_isPlaceholderInvId(v.invoiceId);
+      final cleanVId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
+      final alreadyInList = list.any((inv) {
+        final cInv = InvoiceReceiptDialog.cleanBillNo(inv.id).toLowerCase();
+        if (validVId && !_isPlaceholderInvId(inv.id)) {
+          return cInv == cleanVId;
+        }
+        final dateSame = v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date));
+        final amtSame = (inv.totalAmount - v.amount).abs() < 1.0;
+        return dateSame && amtSame;
+      });
+      if (!alreadyInList && (v.amount > 0 || validVId)) {
+        final synInv = _findOrCreateInvoiceForVisit(p, v, fallbackIndex: vIdx + 1);
+        list.add(synInv);
+      }
+    }
+
+    // Sort descending by date first, then ID so latest invoice is always first
+    list.sort((a, b) {
+      final dCmp = b.date.compareTo(a.date);
+      if (dCmp != 0) return dCmp;
+      return b.id.compareTo(a.id);
+    });
+    return list;
+  }
+
+  Invoice _findOrCreateInvoiceForVisit(Patient p, VisitRecord v, {int fallbackIndex = 1}) {
+    if (!_isPlaceholderInvId(v.invoiceId)) {
+      final cleanVId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
+      final found = widget.storage.invoices.where((i) {
+        if (_isPlaceholderInvId(i.id)) return false;
+        final cleanIId = InvoiceReceiptDialog.cleanBillNo(i.id).toLowerCase();
+        return cleanIId == cleanVId || i.id.toLowerCase() == v.invoiceId.toLowerCase();
+      });
+      if (found.isNotEmpty) return _enrichInvoiceWithPatient(found.first, p);
+    }
+
+    final match = widget.storage.invoices.where((i) {
+      if (!ApiService.samePatientIdentity(p, name: i.patientName, phone: i.phone, opNumber: i.opNumber)) {
+        return false;
+      }
+      final dateMatch = v.date.isNotEmpty && (i.date == v.date || i.date.contains(v.date) || v.date.contains(i.date));
+      final amtMatch = (i.totalAmount - v.amount).abs() < 1.0;
+      return dateMatch && amtMatch;
+    });
+    if (match.isNotEmpty) return _enrichInvoiceWithPatient(match.first, p);
+
+    final treatmentText = v.notes.isNotEmpty ? v.notes : (p.diseaseHistory.isNotEmpty ? p.diseaseHistory : 'Dental Treatment & Procedure');
+    final vConsult = v.consultationCharge;
+    final vXray = v.xrayCharge;
+    final vPharm = v.pharmacyCharge;
+    final vCustoms = v.customCharges;
+    final customSum = vCustoms.fold<double>(0.0, (s, c) => s + c.amount);
+    final other = vConsult + vXray + vPharm + customSum;
+    final tCharge = other >= v.amount ? 0.0 : (v.amount - other);
 
     return Invoice(
-      id: v.invoiceId.isNotEmpty ? v.invoiceId : 'INV-${v.date.replaceAll('/', '').replaceAll('-', '')}',
+      id: !_isPlaceholderInvId(v.invoiceId)
+          ? v.invoiceId
+          : 'INV-${v.date.replaceAll('/', '').replaceAll('-', '')}-${((p.name.hashCode.abs() + fallbackIndex) % 900) + 100}',
       patientName: p.name,
       phone: p.phone,
       doctor: v.doctor.isNotEmpty ? v.doctor : p.doctor,
       date: v.date,
-      consultationCharge: v.amount,
-      xrayCharge: 0.0,
-      pharmacyCharge: 0.0,
+      consultationCharge: vConsult,
+      treatmentCharge: tCharge,
+      treatment: treatmentText,
+      treatmentNos: 1,
+      treatmentRate: tCharge,
+      xrayCharge: vXray,
+      pharmacyCharge: vPharm,
+      customCharges: vCustoms,
       totalAmount: v.amount,
+      advancePayment: v.advancePayment,
+      balanceRemaining: v.balanceRemaining,
       paymentMode: 'Cash',
       notes: v.notes,
       address: p.address,
       opNumber: p.opNumber,
-      treatmentNos: 1,
-      treatmentRate: v.amount,
+    );
+  }
+
+  void _showInvoiceSelectorSheet(Patient patient, List<Invoice> invoices) {
+    final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.65,
+          minChildSize: 0.4,
+          maxChildSize: 0.92,
+          expand: false,
+          builder: (_, scrollController) {
+            return Container(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              child: ListView(
+                controller: scrollController,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              patient.name,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF0F172A),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Invoices & Receipts (${invoices.length} Available)',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Color(0xFF64748B),
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (patient.opNumber.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primarySubtle,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            patient.opNumber,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: AppTheme.primaryDark,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const Divider(height: 24),
+                  ...invoices.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final inv = entry.value;
+                    final isReg = (idx == invoices.length - 1);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFE2E8F0)),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.03),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(
+                                      color: isReg ? const Color(0xFFE0F2FE) : const Color(0xFFF0FDF4),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      isReg ? '📋 Registration Invoice' : '🔄 Revisit Invoice',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: isReg ? const Color(0xFF0369A1) : const Color(0xFF15803D),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    InvoiceReceiptDialog.cleanBillNo(inv.id),
+                                    style: const TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                      color: AppTheme.primaryDark,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Text(
+                                currency.format(inv.totalAmount),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                  color: AppTheme.primaryTeal,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Date: ${inv.date} • Dr. ${inv.doctor}',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                          ),
+                          if (inv.treatment.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Treatment: ${inv.treatment}',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryTeal),
+                            ),
+                          ],
+                          if (inv.customCharges.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              'Extra: ${inv.customCharges.map((c) => "${c.title}: ₹${c.amount.toStringAsFixed(0)}").join(", ")}',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                            ),
+                          ],
+                          if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              'Advance: ${currency.format(inv.advancePayment)} • Balance: ${currency.format(inv.balanceRemaining)}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton.icon(
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    _openInvoice(inv);
+                                  },
+                                  icon: const Icon(Icons.receipt_long, size: 14),
+                                  label: const Text('Show Invoice'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: AppTheme.primaryTeal,
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              OutlinedButton.icon(
+                                onPressed: () => InvoiceReceiptDialog.downloadInvoiceFile(context, inv),
+                                icon: const Icon(Icons.download, size: 14),
+                                label: const Text('Download'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.primaryDark,
+                                  side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -135,7 +549,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      patient.opNumber.isNotEmpty ? patient.opNumber : patient.id,
+                      patient.opNumber.isNotEmpty ? 'OP: ${patient.opNumber}' : patient.id,
                       style: const TextStyle(
                         fontFamily: 'monospace',
                         fontWeight: FontWeight.w700,
@@ -245,6 +659,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
                 ),
                 child: Column(
                   children: [
+                    _metaRow('OP Number', patient.opNumber.isNotEmpty ? patient.opNumber : 'N/A'),
+                    const Divider(height: 16, color: Color(0xFFE2E8F0)),
                     _metaRow('Attending Doctor', patient.doctor),
                     const Divider(height: 16, color: Color(0xFFE2E8F0)),
                     _metaRow('Medical Conditions', patient.medicalHistory),
@@ -360,6 +776,7 @@ class _PatientsScreenState extends State<PatientsScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (_, idx) {
                       final inv = invoices[idx];
+                      final isReg = (idx == invoices.length - 1);
                       return Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -373,21 +790,41 @@ class _PatientsScreenState extends State<PatientsScreen> {
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.primarySubtle,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    inv.id,
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 11,
-                                      color: AppTheme.primaryDark,
+                                Row(
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      decoration: BoxDecoration(
+                                        color: isReg ? const Color(0xFFE0F2FE) : const Color(0xFFF0FDF4),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        isReg ? '📋 Registration' : '🔄 Revisit',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                          color: isReg ? const Color(0xFF0369A1) : const Color(0xFF15803D),
+                                        ),
+                                      ),
                                     ),
-                                  ),
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.primarySubtle,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        inv.id,
+                                        style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11,
+                                          color: AppTheme.primaryDark,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                                 Text(
                                   currency.format(inv.totalAmount),
@@ -404,11 +841,32 @@ class _PatientsScreenState extends State<PatientsScreen> {
                               'Date: ${inv.date} • Dr. ${inv.doctor} • Paid (${inv.paymentMode})',
                               style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
                             ),
+                            if (inv.treatment.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Treatment: ${inv.treatment}',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryTeal),
+                              ),
+                            ],
+                            if (inv.customCharges.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Extra: ${inv.customCharges.map((c) => "${c.title}: ₹${c.amount.toStringAsFixed(0)}").join(", ")}',
+                                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                              ),
+                            ],
                             if (inv.notes.isNotEmpty) ...[
                               const SizedBox(height: 3),
                               Text(
                                 inv.notes,
                                 style: const TextStyle(fontSize: 12, color: Color(0xFF334155)),
+                              ),
+                            ],
+                            if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                'Advance: ${currency.format(inv.advancePayment)} • Balance: ${currency.format(inv.balanceRemaining)}',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
                               ),
                             ],
                             const SizedBox(height: 8),
@@ -500,9 +958,29 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                 Row(
                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                   children: [
-                                    Text(
-                                      visit.date,
-                                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                    Row(
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: (idx == patient.visits.length - 1) ? const Color(0xFFE0F2FE) : const Color(0xFFF0FDF4),
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            (idx == patient.visits.length - 1) ? '📋 Registration Visit' : '🔄 Revisit',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: (idx == patient.visits.length - 1) ? const Color(0xFF0369A1) : const Color(0xFF15803D),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          visit.date,
+                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                                        ),
+                                      ],
                                     ),
                                     Text(
                                       currency.format(visit.amount),
@@ -521,49 +999,64 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'By ${visit.doctor} • Inv #${visit.invoiceId}',
+                                  visit.invoiceId.trim().isNotEmpty
+                                      ? 'By ${visit.doctor} • Inv #${visit.invoiceId}'
+                                      : 'By ${visit.doctor} • Status: ${visit.status}',
                                   style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
                                 ),
                                 const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    ElevatedButton.icon(
-                                      onPressed: () {
-                                        final inv = _findOrCreateInvoiceForVisit(patient, visit);
-                                        _openInvoice(inv);
-                                      },
-                                      icon: const Icon(Icons.receipt_long, size: 14),
-                                      label: const Text('Show Invoice'),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppTheme.primaryTeal,
-                                        foregroundColor: Colors.white,
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                        textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        minimumSize: Size.zero,
+                                if (visit.invoiceId.trim().isNotEmpty || visit.amount > 0)
+                                  Row(
+                                    children: [
+                                      ElevatedButton.icon(
+                                        onPressed: () {
+                                          final inv = _findOrCreateInvoiceForVisit(patient, visit);
+                                          _openInvoice(inv);
+                                        },
+                                        icon: const Icon(Icons.receipt_long, size: 14),
+                                        label: const Text('Show Invoice'),
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor: AppTheme.primaryTeal,
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          minimumSize: Size.zero,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    OutlinedButton.icon(
-                                      onPressed: () {
-                                        final inv = _findOrCreateInvoiceForVisit(patient, visit);
-                                        InvoiceReceiptDialog.downloadInvoiceFile(context, inv);
-                                      },
-                                      icon: const Icon(Icons.download, size: 14),
-                                      label: const Text('Download Invoice'),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: AppTheme.primaryDark,
-                                        side: const BorderSide(color: Color(0xFFCBD5E1)),
-                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                        textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
-                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        minimumSize: Size.zero,
+                                      const SizedBox(width: 8),
+                                      OutlinedButton.icon(
+                                        onPressed: () {
+                                          final inv = _findOrCreateInvoiceForVisit(patient, visit);
+                                          InvoiceReceiptDialog.downloadInvoiceFile(context, inv);
+                                        },
+                                        icon: const Icon(Icons.download, size: 14),
+                                        label: const Text('Download Invoice'),
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: AppTheme.primaryDark,
+                                          side: const BorderSide(color: Color(0xFFCBD5E1)),
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          minimumSize: Size.zero,
+                                        ),
                                       ),
+                                    ],
+                                  )
+                                else
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF3C7),
+                                      borderRadius: BorderRadius.circular(12),
                                     ),
-                                  ],
-                                ),
+                                    child: Text(
+                                      '⏳ ${visit.status} (Awaiting Doctor Treatment / Billing)',
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                                    ),
+                                  ),
                               ],
                             ),
                           ),
@@ -600,6 +1093,201 @@ class _PatientsScreenState extends State<PatientsScreen> {
     );
   }
 
+  void _openImportPatientsSheet() {
+    final textCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    List<Map<String, dynamic>> previewList = [];
+    bool isImporting = false;
+    bool isFetchingUrl = false;
+    String? statusMsg;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          void refreshPreview() {
+            setModalState(() {
+              previewList = ApiService.parsePatientsImportText(textCtrl.text);
+              statusMsg = null;
+            });
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(
+              top: 18,
+              left: 18,
+              right: 18,
+              bottom: MediaQuery.of(ctx).viewInsets.bottom + 18,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        '📥 Import Patients',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                      ),
+                      IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(ctx)),
+                    ],
+                  ),
+                  const Text(
+                    'Paste CSV or JSON rows (OP Number, Full Name, Phone, Address, Age, Gender, Doctor) or fetch a CSV link.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: urlCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'CSV URL (Optional)',
+                            hintText: 'https://.../patients.csv',
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton(
+                        onPressed: isFetchingUrl
+                            ? null
+                            : () async {
+                                final u = urlCtrl.text.trim();
+                                if (u.isEmpty) return;
+                                setModalState(() => isFetchingUrl = true);
+                                try {
+                                  final r = await http.get(Uri.parse(u)).timeout(const Duration(seconds: 12));
+                                  if (r.statusCode == 200) {
+                                    textCtrl.text = r.body;
+                                    refreshPreview();
+                                  } else {
+                                    setModalState(() => statusMsg = 'Failed to load URL (HTTP ${r.statusCode}).');
+                                  }
+                                } catch (e) {
+                                  setModalState(() => statusMsg = 'Could not fetch CSV URL.');
+                                } finally {
+                                  setModalState(() => isFetchingUrl = false);
+                                }
+                              },
+                        child: Text(isFetchingUrl ? '...' : 'Fetch'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final data = await Clipboard.getData(Clipboard.kTextPlain);
+                          if (data?.text != null) {
+                            textCtrl.text = data!.text!;
+                            refreshPreview();
+                          }
+                        },
+                        icon: const Icon(Icons.content_paste, size: 15),
+                        label: const Text('Paste Clipboard', style: TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          textCtrl.text =
+                              'OP Number,Full Name,Phone,Address,Age,Gender,Doctor Consulted\n'
+                              'OP-2612-101,Asha Nair,9876501234,"Thrissur, Kerala",32,Female,Dr. Jeswin Jose BDS\n'
+                              ',Rahul Menon,9847001122,"Valakkavu, Thrissur",40,Male,Dr. Jeswin Jose BDS';
+                          refreshPreview();
+                        },
+                        icon: const Icon(Icons.description_outlined, size: 15),
+                        label: const Text('Sample CSV', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: textCtrl,
+                    maxLines: 6,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                    decoration: const InputDecoration(
+                      labelText: 'CSV or JSON Patient Data',
+                      alignLabelWithHint: true,
+                      hintText: 'OP Number,Full Name,Phone,Address,Age,Gender,Doctor',
+                    ),
+                    onChanged: (_) => refreshPreview(),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: previewList.isNotEmpty ? const Color(0xFFF0FDF4) : const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: previewList.isNotEmpty ? const Color(0xFF10B981) : const Color(0xFFE2E8F0),
+                      ),
+                    ),
+                    child: Text(
+                      statusMsg ??
+                          (previewList.isNotEmpty
+                              ? '✓ Ready to import ${previewList.length} patient(s)'
+                              : 'Enter or paste CSV/JSON patient rows to preview.'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: previewList.isNotEmpty ? const Color(0xFF166534) : const Color(0xFF475569),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ElevatedButton.icon(
+                    onPressed: (isImporting || previewList.isEmpty)
+                        ? null
+                        : () async {
+                            setModalState(() => isImporting = true);
+                            final res = await ApiService.importPatientsOnline(previewList);
+                            if (res['status'] == 'success') {
+                              await widget.storage.syncWithCloud();
+                              if (!ctx.mounted) return;
+                              Navigator.pop(ctx);
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(res['message']?.toString() ?? 'Imported ${previewList.length} patient(s).'),
+                                  backgroundColor: AppTheme.primaryTeal,
+                                ),
+                              );
+                            } else {
+                              setModalState(() {
+                                isImporting = false;
+                                statusMsg = res['message']?.toString() ?? 'Import failed.';
+                              });
+                            }
+                          },
+                    icon: isImporting
+                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Icon(Icons.cloud_upload_outlined, size: 18),
+                    label: Text(isImporting ? 'Importing to Google Sheet...' : 'Import & Sync to Sheet'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -615,7 +1303,8 @@ class _PatientsScreenState extends State<PatientsScreen> {
               p.name.toLowerCase().contains(query) ||
               p.phone.contains(query) ||
               (qDigits.length >= 3 && pDigits.contains(qDigits)) ||
-              p.opNumber.toLowerCase().contains(query) ||
+              ApiService.matchesOpQuery(p.opNumber, query) ||
+              p.visits.any((v) => ApiService.matchesOpQuery(v.invoiceId, query)) ||
               p.doctor.toLowerCase().contains(query) ||
               p.diseaseHistory.toLowerCase().contains(query) ||
               p.medicalHistory.toLowerCase().contains(query) ||
@@ -636,6 +1325,16 @@ class _PatientsScreenState extends State<PatientsScreen> {
         return Scaffold(
           appBar: AppBar(
             title: const Text('Registered Patients Directory'),
+            actions: [
+              TextButton.icon(
+                onPressed: _openImportPatientsSheet,
+                icon: const Icon(Icons.file_upload_outlined, size: 18, color: AppTheme.primaryTeal),
+                label: const Text(
+                  'Import',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryTeal),
+                ),
+              ),
+            ],
           ),
           body: Column(
             children: [
@@ -722,7 +1421,6 @@ class _PatientsScreenState extends State<PatientsScreen> {
                           separatorBuilder: (_, __) => const SizedBox(height: 12),
                           itemBuilder: (context, index) {
                           final p = filtered[index];
-                          final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
 
                           return Card(
                             child: InkWell(
@@ -794,11 +1492,6 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
                                                     ),
                                                   ),
-                                                  const SizedBox(width: 8),
-                                                  Text(
-                                                    'Billed: ${currency.format(p.totalBilled)}',
-                                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppTheme.primaryTeal),
-                                                  ),
                                                 ],
                                               ),
                                             ],
@@ -821,19 +1514,40 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                             Expanded(
                                               child: ElevatedButton.icon(
                                                 onPressed: () {
-                                                  if (patientInvoices.isNotEmpty) {
+                                                  final billedVisits = p.visits
+                                                      .where((v) => v.invoiceId.trim().isNotEmpty || v.amount > 0)
+                                                      .toList();
+                                                  if (patientInvoices.length == 1) {
                                                     _openInvoice(patientInvoices.first);
-                                                  } else if (p.visits.isNotEmpty) {
-                                                    _openInvoice(_findOrCreateInvoiceForVisit(p, p.visits.first));
+                                                  } else if (patientInvoices.length > 1) {
+                                                    _showInvoiceSelectorSheet(p, patientInvoices);
+                                                  } else if (billedVisits.length == 1) {
+                                                    _openInvoice(_findOrCreateInvoiceForVisit(p, billedVisits.first));
+                                                  } else if (billedVisits.length > 1) {
+                                                    final visitInvs = billedVisits
+                                                        .asMap()
+                                                        .entries
+                                                        .map((e) => _findOrCreateInvoiceForVisit(p, e.value, fallbackIndex: e.key + 1))
+                                                        .toList();
+                                                    visitInvs.sort((a, b) {
+                                                      final dCmp = b.date.compareTo(a.date);
+                                                      return dCmp != 0 ? dCmp : b.id.compareTo(a.id);
+                                                    });
+                                                    _showInvoiceSelectorSheet(p, visitInvs);
                                                   } else {
+                                                    ScaffoldMessenger.of(context).showSnackBar(
+                                                      const SnackBar(
+                                                        content: Text('No invoice generated yet (awaiting doctor billing).'),
+                                                      ),
+                                                    );
                                                     _showPatientDetailsModal(p);
                                                   }
                                                 },
                                                 icon: const Icon(Icons.receipt_long, size: 14),
                                                 label: Text(
                                                   patientInvoices.length > 1
-                                                      ? 'Show Saved Invoice (${patientInvoices.length})'
-                                                      : 'Show Saved Invoice',
+                                                      ? 'Show Invoices (${patientInvoices.length})'
+                                                      : 'Show Invoice',
                                                 ),
                                                 style: ElevatedButton.styleFrom(
                                                   backgroundColor: AppTheme.primaryTeal,

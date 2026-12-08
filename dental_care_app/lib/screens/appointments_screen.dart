@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:share_plus/share_plus.dart';
 import '../models/appointment.dart';
 import '../models/patient.dart';
 import '../services/storage_service.dart';
@@ -103,6 +104,58 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not open WhatsApp for ${apt.patientName}: $e')),
       );
+    }
+  }
+
+  Future<void> _shareAllTomorrowAppointmentsOnWhatsApp(List<Appointment> tomorrowList, DateTime tomorrowDate) async {
+    if (tomorrowList.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No appointments scheduled for tomorrow to share.')),
+      );
+      return;
+    }
+
+    final dateFormatted = DateFormat('EEEE, dd MMM yyyy').format(tomorrowDate);
+    final buffer = StringBuffer();
+    buffer.writeln('🏥 *MANJALY MULTI SPECIALITY DENTAL CARE*');
+    buffer.writeln('📍 Near MJ Supermarket, Valakkavu Mulayam p.o, Thrissur, Kerala-680751');
+    buffer.writeln('📞 Mobile: 6238497517, 9072467117');
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━━━━━');
+    buffer.writeln('📅 *TOMORROW\'S APPOINTMENTS SCHEDULE*');
+    buffer.writeln('📆 *Date:* $dateFormatted');
+    buffer.writeln('👥 *Total Appointments:* ${tomorrowList.length}');
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━━━━━\n');
+
+    for (int i = 0; i < tomorrowList.length; i++) {
+      final apt = tomorrowList[i];
+      final op = _getPatientOp(apt);
+      final opLine = op.isNotEmpty ? ' (OP: $op)' : '';
+      buffer.writeln('${i + 1}. 👤 *${apt.patientName}*$opLine');
+      buffer.writeln('   ⏰ Time: ${apt.timeSlot}');
+      buffer.writeln('   👨‍⚕️ Doctor: ${apt.doctor.isNotEmpty ? apt.doctor : "Attending Doctor"}');
+      if (apt.reason.isNotEmpty) buffer.writeln('   🩺 Treatment: ${apt.reason}');
+      if (apt.phone.isNotEmpty) buffer.writeln('   📞 Phone: ${apt.phone}');
+      buffer.writeln('');
+    }
+    buffer.writeln('━━━━━━━━━━━━━━━━━━━━━━━━');
+    buffer.writeln('✨ *Manjaly Multi Speciality Dental Care*');
+
+    final text = buffer.toString();
+    final uri = Uri.parse('https://api.whatsapp.com/send?text=${Uri.encodeComponent(text)}');
+    try {
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!launched) {
+        await launchUrl(uri, mode: LaunchMode.platformDefault);
+      }
+    } catch (_) {
+      try {
+        await Share.share(text, subject: 'Tomorrow\'s Appointments Schedule - $dateFormatted');
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open WhatsApp: $e')),
+        );
+      }
     }
   }
 
@@ -578,9 +631,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
           return (cleanP.isNotEmpty && pDigits == cleanP) || (cleanN.isNotEmpty && pN == cleanN);
         });
         selectedPatient = matched;
-        opCtrl.text = matched.opNumber.isNotEmpty
-            ? matched.opNumber
-            : (matched.id.isNotEmpty ? 'OP-${matched.id.replaceAll(RegExp(r'\D'), '')}' : '');
+        opCtrl.text = matched.opNumber.trim();
       } catch (_) {}
     }
 
@@ -601,9 +652,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
           void selectPatient(Patient p) {
             nameCtrl.text = p.name;
             phoneCtrl.text = p.phone;
-            opCtrl.text = p.opNumber.isNotEmpty
-                ? p.opNumber
-                : (p.id.isNotEmpty ? 'OP-${p.id.replaceAll(RegExp(r'\D'), '')}' : '');
+            opCtrl.text = p.opNumber.trim();
             if (p.doctor.isNotEmpty) {
               final docMatch = kClinicDoctors.firstWhere(
                 (d) => d.toLowerCase().contains(p.doctor.toLowerCase()) || p.doctor.toLowerCase().contains(d.toLowerCase()),
@@ -633,7 +682,9 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
             final matches = widget.storage.patients.where((p) {
               final pName = p.name.trim().toLowerCase();
               final pPhone = p.phone.replaceAll(RegExp(r'\D'), '');
-              return pName.contains(q) || (q.length >= 3 && pPhone.contains(q));
+              return pName.contains(q) ||
+                  ApiService.matchesOpQuery(p.opNumber, q) ||
+                  (q.length >= 3 && pPhone.contains(q));
             }).take(5).toList();
 
             setModalState(() {
@@ -1399,17 +1450,35 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                             ],
                           ),
                         ),
-                        ElevatedButton.icon(
-                          onPressed: filteredTomorrow.isEmpty
-                              ? null
-                              : () => _openSendAllTomorrowModal(filteredTomorrow, tomorrow),
-                          icon: const Icon(Icons.send_rounded, size: 16),
-                          label: const Text('Send All to Patients', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF16A34A),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ElevatedButton.icon(
+                              onPressed: filteredTomorrow.isEmpty
+                                  ? null
+                                  : () => _shareAllTomorrowAppointmentsOnWhatsApp(filteredTomorrow, tomorrow),
+                              icon: const Icon(Icons.share, size: 16),
+                              label: const Text('Share All on WhatsApp', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF25D366),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              ),
+                            ),
+                            ElevatedButton.icon(
+                              onPressed: filteredTomorrow.isEmpty
+                                  ? null
+                                  : () => _openSendAllTomorrowModal(filteredTomorrow, tomorrow),
+                              icon: const Icon(Icons.send_rounded, size: 16),
+                              label: const Text('Send All to Patients', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF16A34A),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),

@@ -125,10 +125,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Fetch registered patients in background from Google Apps Script
         try {
-            const res = await fetch(`${SCRIPT_URL}?action=getPatients`);
+            const res = await fetch(`${SCRIPT_URL}?action=getPatients&_ts=${Date.now()}`, { cache: 'no-store' });
             const json = await res.json();
             if (json && json.status === 'success' && Array.isArray(json.data)) {
-                registeredPatients = mergePatients(registeredPatients, json.data);
+                registeredPatients = mergePatients([], json.data);
                 try {
                     localStorage.setItem('dental_cached_patients', JSON.stringify(registeredPatients.slice(0, 300)));
                 } catch (e) {}
@@ -494,6 +494,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const tomorrowAppointmentsContainer = document.getElementById('tomorrowAppointmentsContainer');
     const refreshTomorrowBtn = document.getElementById('refreshTomorrowBtn');
     const sendAllTomorrowBtn = document.getElementById('sendAllTomorrowBtn');
+    const shareTomorrowWhatsAppBtn = document.getElementById('shareTomorrowWhatsAppBtn');
 
     // Send Tomorrow Modal Elements
     const sendTomorrowModalOverlay = document.getElementById('sendTomorrowModalOverlay');
@@ -917,10 +918,15 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
+    let _aptFormMsgTimer = null;
     function showFormMessage(msg, type) {
         aptFormMessage.innerHTML = msg;
         aptFormMessage.className = `form-message ${type}`;
         aptFormMessage.style.display = 'block';
+        if (_aptFormMsgTimer) clearTimeout(_aptFormMsgTimer);
+        _aptFormMsgTimer = setTimeout(() => {
+            if (aptFormMessage) aptFormMessage.style.display = 'none';
+        }, 4000);
     }
 
     // --- Tab 2: Fetch Today's Appointments ---
@@ -1077,6 +1083,43 @@ document.addEventListener('DOMContentLoaded', () => {
                     renderSendTomorrowModalList();
                 }
             });
+        });
+    }
+
+    if (shareTomorrowWhatsAppBtn) {
+        shareTomorrowWhatsAppBtn.addEventListener('click', async () => {
+            if (!tomorrowAppointmentsList || tomorrowAppointmentsList.length === 0) {
+                await fetchTomorrowAppointments();
+            }
+            if (!tomorrowAppointmentsList || tomorrowAppointmentsList.length === 0) {
+                alert(`No appointments scheduled for tomorrow (${formatDisplayDate(getTomorrowDateString())}) to share.`);
+                return;
+            }
+            const tomorrowDateStr = formatDisplayDate(getTomorrowDateString());
+            let msg = `🏥 *MANJALY MULTI SPECIALITY DENTAL CARE*\n`;
+            msg += `📍 Near MJ Supermarket, Valakkavu Mulayam p.o, Thrissur, Kerala-680751\n`;
+            msg += `📞 Mobile: 6238497517, 9072467117\n`;
+            msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+            msg += `📅 *TOMORROW'S APPOINTMENTS SCHEDULE*\n`;
+            msg += `📆 *Date:* ${tomorrowDateStr}\n`;
+            msg += `👥 *Total Appointments:* ${tomorrowAppointmentsList.length}\n`;
+            msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n\n`;
+
+            tomorrowAppointmentsList.forEach((apt, idx) => {
+                const op = apt.opNumber || getPatientOp(apt);
+                const opLine = op ? ` (OP: ${op})` : '';
+                msg += `${idx + 1}. 👤 *${apt.patientName || apt.name || 'Patient'}*${opLine}\n`;
+                msg += `   ⏰ Time: ${apt.timeSlot || apt.time || 'Scheduled'}\n`;
+                msg += `   👨‍⚕️ Doctor: ${apt.doctor || 'Attending Doctor'}\n`;
+                if (apt.reason || apt.treatment) msg += `   🩺 Treatment: ${apt.reason || apt.treatment}\n`;
+                if (apt.phone) msg += `   📞 Phone: ${apt.phone}\n`;
+                msg += `\n`;
+            });
+            msg += `━━━━━━━━━━━━━━━━━━━━━━━━\n`;
+            msg += `✨ *Manjaly Multi Speciality Dental Care*`;
+
+            const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+            window.open(waUrl, '_blank');
         });
     }
 

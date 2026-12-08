@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Doctor Consultation, Treatment Entry & Invoice Generation">
+    <title>Doctor Treatments &amp; Billing - Manjaly Dental Care</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d9488'%3E%3Cpath d='M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z'/%3E%3C/svg%3E" type="image/svg+xml">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .doc-status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 0.74rem;
+            font-weight: 700;
+        }
+        .doc-status-pending { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+        .doc-status-invoiced { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
+        .doc-status-completed { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+        .doc-allergy-alert {
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: #b91c1c;
+            border-radius: 8px;
+            padding: 6px 10px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            margin-top: 6px;
+        }
+        .doc-patient-summary-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 1rem 1.15rem;
+            margin-bottom: 1.25rem;
+        }
+        .doc-patient-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 0.65rem 1rem;
+            font-size: 0.86rem;
+        }
+        .doc-patient-summary-grid .lbl {
+            font-size: 0.73rem;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            color: #64748b;
+            font-weight: 700;
+            display: block;
+        }
+        .doc-patient-summary-grid .val {
+            color: #0f172a;
+            font-weight: 600;
+        }
+        .btn-complete-visit {
+            background: #16a34a;
+            color: #ffffff;
+            border: none;
+            padding: 0.6rem 1.05rem;
+            border-radius: 8px;
+            font-weight: 700;
+            cursor: pointer;
+            font-family: inherit;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .btn-complete-visit:hover { background: #15803d; }
+        .btn-complete-visit:disabled { opacity: 0.6; cursor: not-allowed; }
+    </style>
+</head>
+<body>
+    <div class="background-shapes">
+        <div class="shape shape-1"></div>
+        <div class="shape shape-2"></div>
+        <div class="shape shape-3"></div>
+    </div>
+
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="app-sidebar" id="appSidebar">
+            <div class="sidebar-brand">
+                <div class="sidebar-brand-icon">
+                    <img src="assets/img/logo.png" alt="Manjaly Dental Care" class="sidebar-brand-logo">
+                </div>
+                <div class="sidebar-brand-info">
+                    <h2>Manjaly</h2>
+                    <span>Multi Speciality Dental Care</span>
+                </div>
+                <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Minimize Sidebar" aria-label="Minimize sidebar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                </button>
+                <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn" aria-label="Close menu">&times;</button>
+            </div>
+
+            <div class="sidebar-status-pill">
+                <span class="status-dot"></span>
+                <span>Live Clinic Portal</span>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="index.html" class="sidebar-link" data-tooltip="Registration & Revisit">
+                    <span class="nav-icon">📋</span>
+                    <span>Registration & Revisit</span>
+                </a>
+                <a href="doctor.html" class="sidebar-link active" data-tooltip="Doctor Treatments & Billing">
+                    <span class="nav-icon">🩺</span>
+                    <span>Doctor Treatments</span>
+                </a>
+                <a href="appointments.html" class="sidebar-link" data-tooltip="Appointments & Calendar">
+                    <span class="nav-icon">📅</span>
+                    <span>Appointments & Calendar</span>
+                </a>
+                <a href="patients.html" class="sidebar-link" data-tooltip="Patient Directory">
+                    <span class="nav-icon">👥</span>
+                    <span>Patient Directory</span>
+                </a>
+                <a href="search.html" class="sidebar-link" data-tooltip="Search Records & Invoices">
+                    <span class="nav-icon">🔍</span>
+                    <span>Search Records & Invoices</span>
+                </a>
+                <a href="accounts.html" class="sidebar-link" data-tooltip="Accounts & Revenue">
+                    <span class="nav-icon">📊</span>
+                    <span>Accounts & Revenue</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="sidebar-doctor-card">
+                    <div class="doctor-avatar-circle">👨‍⚕️</div>
+                    <div class="doctor-meta-info">
+                        <div class="doc-name">Dr. Jeswin (Owner &amp; Admin)</div>
+                        <div class="doc-phone"><a href="tel:9072467117" style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a></div>
+                        <div class="doc-email">manjalymdc@gmail.com</div>
+                    </div>
+                </div>
+                <div class="sidebar-brand-credit">
+                    <div class="credit-clinic-name">Manjaly Multi Speciality Dental Care</div>
+                    <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer" class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed with ❤️ by <strong>Sanju Antony</strong></a>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Mobile Top Navigation Bar -->
+        <header class="mobile-top-bar">
+            <button type="button" class="sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Toggle Navigation">
+                <span class="hamburger-line"></span>
+                <span class="hamburger-line"></span>
+                <span class="hamburger-line"></span>
+            </button>
+            <div class="mobile-brand-title">
+                <img src="assets/img/logo.png" alt="Manjaly Dental Care" class="mobile-logo-img">
+                <span>Manjaly Dental Care</span>
+            </div>
+            <a href="index.html" class="mobile-action-link" title="Patient Intake">
+                <span>📋</span> Intake
+            </a>
+        </header>
+
+        <div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+        <!-- Main Content Area -->
+        <div class="app-main-content">
+            <div class="container fade-in" style="max-width: 980px;">
+
+                <header class="header">
+                    <div class="clinic-brand-hero">
+                        <img src="assets/img/logo.png" alt="Manjaly Multi Speciality Dental Care" class="clinic-main-logo">
+                        <div class="clinic-brand-headings">
+                            <span class="clinic-pill-badge">Doctor Consultation Console</span>
+                            <h1>Doctor Patient Queue &amp; Treatments</h1>
+                            <p>View registered patients, enter treatment details, generate invoices &amp; mark visits completed</p>
+                        </div>
+                    </div>
+
+                    <!-- Summary Stats Bar -->
+                    <div class="patients-stats-bar">
+                        <div class="stat-pill">
+                            <span class="stat-icon">⏳</span>
+                            <span class="stat-label">Pending:</span>
+                            <strong class="stat-value" id="pendingCountBadge">0</strong>
+                        </div>
+                        <div class="stat-pill">
+                            <span class="stat-icon">🧾</span>
+                            <span class="stat-label">Invoiced:</span>
+                            <strong class="stat-value" id="invoicedCountBadge">0</strong>
+                        </div>
+                        <div class="stat-pill">
+                            <span class="stat-icon">✅</span>
+                            <span class="stat-label">Completed:</span>
+                            <strong class="stat-value" id="completedCountBadge">0</strong>
+                        </div>
+                    </div>
+                </header>
+
+                <main class="form-wrapper glass-panel">
+                    <!-- Search & Filter Bar -->
+                    <div class="patients-search-console no-print">
+                        <div class="patients-search-header">
+                            <div class="search-console-badge">🩺</div>
+                            <div>
+                                <h2>Patient Consultation List</h2>
+                                <p class="search-console-hint">Click <strong>View</strong> on any patient to enter treatment details, generate the invoice, and mark as completed.</p>
+                            </div>
+                        </div>
+
+                        <div class="patient-search-bar-row">
+                            <div class="patient-search-input-box">
+                                <span class="patient-search-prefix-icon">🔎</span>
+                                <input type="text" id="docSearchInput" placeholder="Search by patient name, phone, OP number, complaint, or doctor..." autocomplete="off">
+                                <button type="button" class="patient-filter-clear-btn" id="docSearchClearBtn" title="Clear filter" style="display: none;">&times;</button>
+                            </div>
+                            <button type="button" id="refreshDoctorQueueBtn" class="patient-sync-btn" title="Sync live records from Google Sheets">
+                                <span class="btn-icon">🔄</span>
+                                <span class="btn-text">Sync Sheet</span>
+                                <div class="loader loader-small" id="docSyncLoader" style="display: none;"></div>
+                            </button>
+                        </div>
+
+                        <div class="patient-filter-actions-bar">
+                            <div class="patient-filter-pills">
+                                <span class="filter-group-label">Queue:</span>
+                                <button type="button" class="patient-dir-pill active" data-status="all">
+                                    <span class="pill-status-dot"></span> All (<span id="pillAllCount">0</span>)
+                                </button>
+                                <button type="button" class="patient-dir-pill" data-status="pending">
+                                    <span>⏳</span> Pending (<span id="pillPendingCount">0</span>)
+                                </button>
+                                <button type="button" class="patient-dir-pill" data-status="invoiced">
+                                    <span>🧾</span> Invoiced (<span id="pillInvoicedCount">0</span>)
+                                </button>
+                                <button type="button" class="patient-dir-pill" data-status="completed">
+                                    <span>✅</span> Completed (<span id="pillCompletedCount">0</span>)
+                                </button>
+                            </div>
+                            <div class="patient-directory-count-badge" id="docResultsCounter">
+                                Loading patient queue...
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Patient Cards Container -->
+                    <div id="doctorPatientsContainer" style="margin-top: 1.2rem;">
+                        <div style="text-align: center; padding: 3rem; color: #64748b;">
+                            <div class="loader" style="margin: auto; margin-bottom: 0.8rem;"></div>
+                            <p style="font-weight: 500;">Loading patients...</p>
+                        </div>
+                    </div>
+                </main>
+            </div>
+        </div>
+    </div>
+
+    <!-- Doctor View Patient & Treatment Entry Modal -->
+    <div id="docViewModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 760px;">
+            <div class="modal-header-bar">
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <div class="patient-modal-avatar" id="docModalAvatar">PT</div>
+                    <div>
+                        <h3 id="docModalPatientName" style="margin: 0; font-size: 1.2rem;">Patient Treatment</h3>
+                        <div id="docModalPatientMeta" style="font-size: 0.82rem; color: #64748b;">-</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close-modal" id="closeDocViewModalBtn">&times;</button>
+            </div>
+
+            <div style="padding: 1.35rem 1.65rem; max-height: 75vh; overflow-y: auto;">
+                <!-- Read-Only Patient Details from Staff Intake -->
+                <div class="doc-patient-summary-box">
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:0.75rem;">
+                        <strong style="font-size:0.9rem; color:#0f766e;">👤 Patient Details (From Staff Intake)</strong>
+                        <span id="docModalStatusBadge" class="doc-status-badge doc-status-pending">⏳ Pending</span>
+                    </div>
+                    <div class="doc-patient-summary-grid">
+                        <div><span class="lbl">OP Number</span><span class="val" id="docSumOp">-</span></div>
+                        <div><span class="lbl">Phone</span><span class="val" id="docSumPhone">-</span></div>
+                        <div><span class="lbl">Age / Gender</span><span class="val" id="docSumAgeGender">-</span></div>
+                        <div><span class="lbl">Visit Date</span><span class="val" id="docSumDate">-</span></div>
+                        <div><span class="lbl">Address</span><span class="val" id="docSumAddress">-</span></div>
+                        <div><span class="lbl">Medical History</span><span class="val" id="docSumMed">-</span></div>
+                        <div style="grid-column: 1 / -1;"><span class="lbl">Chief Complaint</span><span class="val" id="docSumComplaint">-</span></div>
+                    </div>
+                    <div id="docSumAllergyBox" class="doc-allergy-alert" style="display: none;">
+                        ⚠️ Drug Allergy: <span id="docSumAllergyText"></span>
+                    </div>
+                </div>
+
+                <!-- Treatment & Billing Form (Entered by Doctor) -->
+                <form id="doctorTreatmentForm" class="patient-form" style="gap: 1rem;">
+                    <div class="form-section" style="padding: 1.2rem;">
+                        <h2 style="margin-bottom: 0.9rem;"><span class="icon">🩺</span> Treatment Details (Doctor Entry)</h2>
+                        <div class="input-grid">
+                            <div class="input-group">
+                                <select id="docDoctorSelect">
+                                    <option value="Dr. Jeswin Jose BDS">Dr. Jeswin Jose BDS (Doctor)</option>
+                                    <option value="Dr. Olevia Emmatty Joseph BDS">Dr. Olevia Emmatty Joseph BDS (Doctor)</option>
+                                    <option value="Dr. Antony Davis BDS">Dr. Antony Davis BDS (Doctor)</option>
+                                    <option value="Dr. Megha Manjunath MDS (Dept.of Orthodontics)">Dr. Megha Manjunath MDS - Orthodontics</option>
+                                    <option value="Dr. Akshay.M MDS (Dept.of Oral Surgery)">Dr. Akshay.M MDS - Oral Surgery</option>
+                                    <option value="Dr. Jimmy George MDS (Dept.of Endodontics)">Dr. Jimmy George MDS - Endodontics</option>
+                                    <option value="Dr. Reji Gopalan MDS (Dept.of Prosthodontics)">Dr. Reji Gopalan MDS - Prosthodontics</option>
+                                    <option value="Dr. Amritha Prabhakar MDS (Dept.of Pedodontics)">Dr. Amritha Prabhakar MDS - Pedodontics</option>
+                                    <option value="Dr. Anurag Vinod Kumar MDS (Dept.of Pedodontics)">Dr. Anurag Vinod Kumar MDS - Pedodontics</option>
+                                    <option value="Dr. Sharath MDS (Dept.of Periodontics)">Dr. Sharath MDS - Periodontics</option>
+                                    <option value="Other">Other / Type Manually...</option>
+                                </select>
+                                <label for="docDoctorSelect" class="active-label">Attending Doctor</label>
+                            </div>
+                            <div class="input-group" id="docCustomDoctorGroup" style="display: none;">
+                                <input type="text" id="docDoctorCustomInput" placeholder=" ">
+                                <label for="docDoctorCustomInput">Doctor Name</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="text" id="docChiefComplaintInput" placeholder=" ">
+                                <label for="docChiefComplaintInput" class="active-label">Chief Complaint / Clinical Findings</label>
+                            </div>
+
+                            <div class="input-group full-width">
+                                <div class="quick-treatments-bar" id="docQuickTreatments">
+                                    <button type="button" class="treatment-chip" data-treatment="CONSULTATION">CONSULTATION</button>
+                                    <button type="button" class="treatment-chip" data-treatment="SCALING">SCALING</button>
+                                    <button type="button" class="treatment-chip" data-treatment="RCT">RCT</button>
+                                    <button type="button" class="treatment-chip" data-treatment="COMPOSITE">COMPOSITE</button>
+                                    <button type="button" class="treatment-chip" data-treatment="CROWN PFM">CROWN PFM</button>
+                                    <button type="button" class="treatment-chip" data-treatment="POST & CORE">POST &amp; CORE</button>
+                                    <button type="button" class="treatment-chip" data-treatment="NORMAL EXTRACTION">NORMAL EXTRACTION</button>
+                                    <button type="button" class="treatment-chip" data-treatment="CLEAR ALIGNERS">CLEAR ALIGNERS</button>
+                                    <button type="button" class="treatment-chip" data-treatment="SELECT ANY OPTION / OTHER">OTHER / ANY OPTION</button>
+                                </div>
+                                <div class="treatment-suggest-wrap">
+                                    <input type="text" id="docTreatmentInput" placeholder=" " autocomplete="off">
+                                    <label for="docTreatmentInput" class="active-label">Treatment / Procedure (Type to search or pick chip above)</label>
+                                    <div id="docTreatmentDropdown" class="treatment-suggest-dropdown" style="display: none;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-section" style="padding: 1.2rem;">
+                        <h2 style="margin-bottom: 0.9rem;"><span class="icon">💳</span> Billing &amp; Charges</h2>
+
+                        <div class="charge-select-row" style="margin-bottom: 1rem; display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;">
+                            <div style="flex: 1 1 240px; min-width: 0;">
+                                <label for="docChargeOptionSelect" style="display:block; font-size:0.8rem; font-weight:700; color:#334155; margin-bottom:5px;">
+                                    🦷 Treatment / Procedure (Suggested Fee):
+                                </label>
+                                <select id="docChargeOptionSelect" style="width:100%; padding:0.6rem 0.85rem; border-radius:8px; border:1.5px solid #cbd5e1; font-size:0.9rem; background:#fff;">
+                                    <option value="">-- Select Treatment Name --</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="charge-presets-row" style="margin-bottom: 1rem;">
+                            <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center;">Consult:</span>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="consultation" data-amt="0">Free (₹0)</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="consultation" data-amt="200">₹200</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="consultation" data-amt="350">₹350</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="consultation" data-amt="500">₹500</button>
+                            <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center; margin-left: 4px;">X-Ray:</span>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="xray" data-amt="200">RVG ₹200</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="xray" data-amt="300">BW ₹300</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="xray" data-amt="500">OPG ₹500</button>
+                            <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center; margin-left: 4px;">Pharm:</span>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="pharmacy" data-amt="200">₹200</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-type="pharmacy" data-amt="500">₹500</button>
+                            <button type="button" class="preset-chip doc-preset-chip" data-action="clear" style="color: #ef4444; border-color: #fca5a5;">Reset</button>
+                        </div>
+
+                        <div class="input-grid">
+                            <div class="input-group">
+                                <input type="number" id="docConsultationCharge" min="0" step="any" placeholder=" ">
+                                <label for="docConsultationCharge" class="active-label">Consultation Charge (₹)</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="number" id="docTreatmentCharge" min="0" step="any" placeholder=" ">
+                                <label for="docTreatmentCharge" class="active-label">Treatment / Procedure Charge (₹)</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="number" id="docTreatmentNos" min="1" step="1" value="1" placeholder=" ">
+                                <label for="docTreatmentNos" class="active-label">Treatment Nos (Qty)</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="number" id="docXrayCharge" min="0" step="any" placeholder=" ">
+                                <label for="docXrayCharge" class="active-label">X-Ray Charge (₹)</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="number" id="docPharmacyCharge" min="0" step="any" placeholder=" ">
+                                <label for="docPharmacyCharge" class="active-label">Pharmacy / Medicines Charge (₹)</label>
+                            </div>
+                            <div class="input-group">
+                                <select id="docPaymentMode">
+                                    <option value="Cash">Cash</option>
+                                    <option value="UPI / Online" selected>UPI / Online</option>
+                                    <option value="Card">Card</option>
+                                    <option value="Pending">Payment Pending</option>
+                                </select>
+                                <label for="docPaymentMode" class="active-label">Payment Mode</label>
+                            </div>
+                        </div>
+
+                        <!-- Custom Charges -->
+                        <div style="margin-top: 1rem; background: #f8fafc; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 12px;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
+                                <span style="font-size: 0.84rem; font-weight: 700; color: #1e293b;">➕ Custom / Additional Charges:</span>
+                                <button type="button" id="docAddCustomChargeBtn" class="preset-chip" style="background: #0d9488; color: #fff; font-size: 0.78rem; font-weight: 700; padding: 5px 12px; border: none; border-radius: 8px;">
+                                    + Add Custom Charge
+                                </button>
+                            </div>
+                            <div id="docCustomChargesList" class="custom-charges-list"></div>
+                        </div>
+
+                        <div class="input-grid" style="margin-top: 1rem;">
+                            <div class="input-group">
+                                <input type="number" id="docAdvancePayment" min="0" step="any" placeholder=" ">
+                                <label for="docAdvancePayment" class="active-label">Advance Payment (₹)</label>
+                            </div>
+                            <div class="input-group">
+                                <input type="number" id="docBalanceRemaining" min="0" step="any" value="0.00" readonly style="background: #f1f5f9; font-weight: 700; color: #0f766e;">
+                                <label for="docBalanceRemaining" class="active-label">Balance Remaining (₹)</label>
+                            </div>
+                            <div class="input-group full-width">
+                                <input type="text" id="docBillingNotes" placeholder=" ">
+                                <label for="docBillingNotes" class="active-label">Billing Notes / Remarks</label>
+                            </div>
+                            <div class="input-group full-width">
+                                <div class="total-summary-banner">
+                                    <span class="total-label">Total Amount Due</span>
+                                    <span class="total-amount-val" id="docDisplayTotal">0.00</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <div class="modal-footer-actions" style="justify-content: space-between; flex-wrap: wrap;">
+                <button type="button" class="btn-close-inv" id="cancelDocViewModalBtn">Close</button>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
+                    <button type="button" class="btn-complete-visit" id="docModalMarkCompletedBtn">
+                        <span>✅</span> Mark as Completed
+                    </button>
+                    <button type="button" class="btn-print-inv" id="docModalGenerateInvoiceBtn" style="background: #0d9488;">
+                        <span>🧾</span> Generate Invoice
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Invoice Receipt Modal -->
+    <div id="invoiceModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal">
+            <div class="modal-header-bar">
+                <h3><span>🧾</span> Patient Invoice Receipt</h3>
+                <button type="button" class="btn-close-modal" id="closeInvoiceModalBtn">&times;</button>
+            </div>
+            <div class="invoice-paper" id="invoicePaper">
+                <div class="ref-inv-wrapper">
+                    <div class="ref-inv-header">
+                        <div class="ref-inv-header-left">
+                            <div class="ref-inv-clinic-title">MANJALY MULTI SPECIALITY DENTAL CARE</div>
+                            <div class="ref-inv-clinic-addr">Near MJ Supermarket ,Valakkavu Mulayam p.o,Thrissur,Kerala-680751</div>
+                            <div class="ref-inv-clinic-phone">Mobile: 6238497517,9072467117</div>
+                        </div>
+                        <div class="ref-inv-header-right">
+                            <img src="assets/img/logo.png" alt="Manjaly Dental Care Logo" class="ref-inv-logo" id="invModalLogo">
+                        </div>
+                    </div>
+                    <div class="ref-inv-divider"></div>
+                    <div class="ref-inv-meta-row">
+                        <div class="ref-inv-meta-left">
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
+                        </div>
+                        <div class="ref-inv-meta-right">
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDoctor">-</span></div>
+                        </div>
+                    </div>
+                    <table class="ref-inv-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 8%; text-align: center;">#</th>
+                                <th style="width: 48%; text-align: left;">Treatment</th>
+                                <th style="width: 12%; text-align: center;">Nos</th>
+                                <th style="width: 16%; text-align: right;">Rate</th>
+                                <th style="width: 16%; text-align: right;">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody id="invModalTableBody"></tbody>
+                        <tfoot>
+                            <tr class="ref-inv-net-row">
+                                <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                    <div class="ref-inv-footer">
+                        <div class="ref-inv-footer-seal">
+                            <img src="assets/img/Hospital Seal.jpg" alt="Authorized Hospital Seal" class="ref-inv-hosp-seal" id="invModalSeal">
+                        </div>
+                        <div class="ref-inv-footer-company">FOR MANJALY MULTI SPECIALITY DENTAL CARE</div>
+                        <div class="ref-inv-footer-sign">
+                            <div class="ref-inv-sign-wrap">
+                                <img src="assets/img/sign.jpg" alt="Doctor Signature" class="ref-inv-sign-img" id="invModalSign">
+                                <img src="assets/img/drseal.jpg" alt="Doctor Seal" class="ref-inv-drseal-img" id="invModalDrSeal">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="inv-drive-notice" id="invDriveNotice" style="display: none; margin-top: 1rem;">
+                    <span>📁</span>
+                    <span>Stored in Google Drive: <a href="#" target="_blank" id="invDriveLink">Open File in Google Drive</a></span>
+                </div>
+            </div>
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-complete-visit" id="invModalMarkCompletedBtn">
+                    <span>✅</span> Mark as Completed
+                </button>
+                <button type="button" class="btn-bw-toggle" id="toggleBwModeBtn"><span>🌓</span> B&amp;W Mode</button>
+                <button type="button" class="btn-whatsapp-inv" id="shareWhatsappBtn"><span>💬</span> Share to WhatsApp</button>
+                <button type="button" class="btn-print-inv" id="printInvoiceBtn"><span>🖨️</span> Print Invoice</button>
+                <button type="button" class="btn-download-inv" id="downloadInvoiceBtn"><span>📥</span> Download Invoice</button>
+                <button type="button" class="btn-close-inv" id="doneInvoiceBtn">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="assets/img/invoice-assets.js"></script>
+    <script src="clinic-core.js"></script>
+    <script src="sidebar.js"></script>
+    <script src="doctor.js"></script>
+</body>
+</html>
+

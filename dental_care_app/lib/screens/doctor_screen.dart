@@ -1,0 +1,1203 @@
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../constants/treatments.dart';
+import '../models/invoice.dart';
+import '../models/patient.dart';
+import '../services/api_service.dart';
+import '../services/storage_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/invoice_receipt_dialog.dart';
+
+class _DoctorQueueEntry {
+  final Patient patient;
+  final VisitRecord visit;
+
+  const _DoctorQueueEntry({required this.patient, required this.visit});
+}
+
+class DoctorScreen extends StatefulWidget {
+  final StorageService storage;
+
+  const DoctorScreen({super.key, required this.storage});
+
+  @override
+  State<DoctorScreen> createState() => _DoctorScreenState();
+}
+
+class _DoctorScreenState extends State<DoctorScreen> {
+  final _searchCtrl = TextEditingController();
+  String _statusFilter = 'All'; // 'All', 'Pending', 'Invoice Generated', 'Completed'
+  bool _syncing = false;
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  List<_DoctorQueueEntry> _buildQueueEntries() {
+    final entries = <_DoctorQueueEntry>[];
+    for (final patient in widget.storage.patients) {
+      if (patient.visits.isNotEmpty) {
+        for (final visit in patient.visits) {
+          entries.add(_DoctorQueueEntry(patient: patient, visit: visit));
+        }
+      } else {
+        entries.add(
+          _DoctorQueueEntry(
+            patient: patient,
+            visit: VisitRecord(
+              date: patient.registrationDate,
+              doctor: patient.doctor,
+              notes: '',
+              chiefComplaint: patient.diseaseHistory,
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ),
+        );
+      }
+    }
+
+    int statusRank(String status) {
+      if (status == 'Pending') return 0;
+      if (status == 'Invoice Generated') return 1;
+      return 2;
+    }
+
+    entries.sort((a, b) {
+      final rankCmp = statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
+      if (rankCmp != 0) return rankCmp;
+      return b.visit.date.compareTo(a.visit.date);
+    });
+    return entries;
+  }
+
+  Future<void> _refreshQueue() async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    await widget.storage.syncWithCloud();
+    if (mounted) setState(() => _syncing = false);
+  }
+
+  Invoice? _findInvoiceForEntry(_DoctorQueueEntry entry) {
+    final invId = entry.visit.invoiceId.trim();
+    if (invId.isNotEmpty) {
+      for (final inv in widget.storage.invoices) {
+        if (inv.id == invId) return inv;
+      }
+    }
+    if (invId.isEmpty && entry.visit.amount <= 0) return null;
+
+    return Invoice(
+      id: invId.isNotEmpty ? invId : 'INV-${DateFormat('yyyyMMdd').format(DateTime.now())}',
+      patientName: entry.patient.name,
+      phone: entry.patient.phone,
+      doctor: entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor,
+      date: entry.visit.date.isNotEmpty ? entry.visit.date : DateFormat('yyyy-MM-dd').format(DateTime.now()),
+      address: entry.patient.address,
+      opNumber: entry.patient.opNumber,
+      consultationCharge: entry.visit.consultationCharge,
+      xrayCharge: entry.visit.xrayCharge,
+      pharmacyCharge: entry.visit.pharmacyCharge,
+      treatmentCharge: entry.visit.treatmentCharge,
+      treatment: entry.visit.treatment.isNotEmpty ? entry.visit.treatment : entry.visit.notes,
+      treatmentNos: entry.visit.treatmentNos,
+      treatmentRate: entry.visit.treatmentRate,
+      customCharges: entry.visit.customCharges,
+      totalAmount: entry.visit.amount,
+      advancePayment: entry.visit.advancePayment,
+      balanceRemaining: entry.visit.balanceRemaining,
+      paymentMode: entry.visit.paymentMode,
+      notes: entry.visit.notes,
+    );
+  }
+
+  Future<void> _markCompleted(_DoctorQueueEntry entry) async {
+    final ok = await widget.storage.updatePatientVisitStatus(
+      patient: entry.patient,
+      visitId: entry.visit.visitId,
+      invoiceId: entry.visit.invoiceId,
+      status: 'Completed',
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? '${entry.patient.name} marked as Completed.'
+              : '${entry.patient.name} marked Completed locally (will sync when online).',
+        ),
+        backgroundColor: AppTheme.statusSuccess,
+      ),
+    );
+  }
+
+  void _openInvoiceDialog(_DoctorQueueEntry entry, Invoice invoice) {
+    showDialog(
+      context: context,
+      builder: (_) => InvoiceReceiptDialog(
+        invoice: invoice,
+        isVisitCompleted: entry.visit.status == 'Completed',
+        onMarkCompleted: () async {
+          await _markCompleted(
+            _DoctorQueueEntry(
+              patient: entry.patient,
+              visit: entry.visit.copyWith(invoiceId: invoice.id),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openTreatmentDialog(_DoctorQueueEntry entry) async {
+    final generatedInvoice = await showDialog<Invoice>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DoctorTreatmentDialog(
+        storage: widget.storage,
+        patient: entry.patient,
+        visit: entry.visit,
+        existingInvoice: _findInvoiceForEntry(entry),
+      ),
+    );
+
+    if (!mounted || generatedInvoice == null) return;
+    _openInvoiceDialog(
+      _DoctorQueueEntry(
+        patient: entry.patient,
+        visit: entry.visit.copyWith(
+          invoiceId: generatedInvoice.id,
+          status: entry.visit.status == 'Completed' ? 'Completed' : 'Invoice Generated',
+        ),
+      ),
+      generatedInvoice,
+    );
+  }
+
+  Color _statusBg(String status) {
+    if (status == 'Pending') return const Color(0xFFFEF3C7);
+    if (status == 'Invoice Generated') return const Color(0xFFDBEAFE);
+    return const Color(0xFFD1FAE5);
+  }
+
+  Color _statusFg(String status) {
+    if (status == 'Pending') return const Color(0xFFB45309);
+    if (status == 'Invoice Generated') return const Color(0xFF1D4ED8);
+    return const Color(0xFF047857);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final allEntries = _buildQueueEntries();
+    final pendingCount = allEntries.where((e) => e.visit.status == 'Pending').length;
+    final invoicedCount = allEntries.where((e) => e.visit.status == 'Invoice Generated').length;
+    final completedCount = allEntries.where((e) => e.visit.status == 'Completed').length;
+
+    final q = _searchCtrl.text.trim().toLowerCase();
+    final filtered = allEntries.where((entry) {
+      if (_statusFilter != 'All' && entry.visit.status != _statusFilter) return false;
+      if (q.isEmpty) return true;
+      final hay = [
+        entry.patient.name,
+        entry.patient.opNumber,
+        entry.patient.phone,
+        entry.visit.doctor,
+        entry.visit.chiefComplaint,
+        entry.visit.treatment,
+        entry.visit.notes,
+        entry.visit.invoiceId,
+      ].join(' ').toLowerCase();
+      return hay.contains(q);
+    }).toList();
+
+    return RefreshIndicator(
+      onRefresh: _refreshQueue,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [AppTheme.primaryDark, AppTheme.primaryTeal],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Doctor Consultation & Treatment Queue',
+                            style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            'Click View on any patient to record clinical treatment, generate invoice, and mark as completed.',
+                            style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: _syncing ? null : _refreshQueue,
+                      tooltip: 'Sync Queue',
+                      icon: _syncing
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.sync_rounded, color: Colors.white),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _statPill('Pending: $pendingCount', const Color(0xFFFEF3C7), const Color(0xFF92400E)),
+                    _statPill('Invoiced: $invoicedCount', const Color(0xFFDBEAFE), const Color(0xFF1E40AF)),
+                    _statPill('Completed: $completedCount', const Color(0xFFD1FAE5), const Color(0xFF065F46)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Search patient name, OP no, phone, complaint...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _searchCtrl.text.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() {});
+                      },
+                    )
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 10),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['All', 'Pending', 'Invoice Generated', 'Completed'].map((status) {
+                final selected = _statusFilter == status;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    label: Text(status == 'Invoice Generated' ? 'Invoiced' : status),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _statusFilter = status),
+                    selectedColor: AppTheme.primarySubtle,
+                    checkmarkColor: AppTheme.primaryDark,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (filtered.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  children: [
+                    Icon(Icons.medical_information_outlined, size: 44, color: Colors.grey.shade400),
+                    const SizedBox(height: 10),
+                    Text(
+                      allEntries.isEmpty
+                          ? 'No patients queued yet. Staff can save patient details on the Register page.'
+                          : 'No visits match the selected filter.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppTheme.textMutedLight, fontSize: 13.5),
+                    ),
+                  ],
+                ),
+              ),
+            )
+          else
+            ...filtered.map((entry) {
+              final hasAllergy = entry.patient.drugAllergies.trim().isNotEmpty &&
+                  entry.patient.drugAllergies.trim().toLowerCase() != 'none';
+              final existingInv = _findInvoiceForEntry(entry);
+              final treatmentLabel = entry.visit.treatment.isNotEmpty
+                  ? entry.visit.treatment
+                  : entry.visit.notes;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 4,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        entry.patient.name,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppTheme.textMainLight,
+                                        ),
+                                      ),
+                                      if (entry.patient.opNumber.isNotEmpty)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: AppTheme.primarySubtle,
+                                            borderRadius: BorderRadius.circular(12),
+                                          ),
+                                          child: Text(
+                                            'OP: ${entry.patient.opNumber}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppTheme.primaryDark,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '📞 ${entry.patient.phone.isNotEmpty ? entry.patient.phone : 'No Phone'} • 📅 ${entry.visit.date}'
+                                    '${entry.patient.age > 0 ? ' • ${entry.patient.age}y ${entry.patient.gender}' : ''}',
+                                    style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _statusBg(entry.visit.status),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                entry.visit.status,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _statusFg(entry.visit.status),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (hasAllergy) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF2F2),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: const Color(0xFFFCA5A5)),
+                            ),
+                            child: Text(
+                              '⚠️ Drug Allergy: ${entry.patient.drugAllergies}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB91C1C),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        if (entry.visit.doctor.isNotEmpty || entry.patient.doctor.isNotEmpty)
+                          Text(
+                            '🩺 ${entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor}',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        if (entry.visit.chiefComplaint.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Complaint: ${entry.visit.chiefComplaint}',
+                            style: const TextStyle(fontSize: 12.5, color: AppTheme.textMainLight),
+                          ),
+                        ],
+                        if (treatmentLabel.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Treatment: $treatmentLabel',
+                            style: const TextStyle(fontSize: 12.5, color: AppTheme.primaryDark, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                        if (entry.visit.amount > 0) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Total Billed: ₹${entry.visit.amount.toStringAsFixed(2)}'
+                            '${entry.visit.balanceRemaining > 0 ? ' (Balance: ₹${entry.visit.balanceRemaining.toStringAsFixed(2)})' : ''}',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ElevatedButton.icon(
+                              onPressed: () => _openTreatmentDialog(entry),
+                              icon: const Icon(Icons.visibility_outlined, size: 16),
+                              label: const Text('View'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.primaryTeal,
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                              ),
+                            ),
+                            if (existingInv != null)
+                              OutlinedButton.icon(
+                                onPressed: () => _openInvoiceDialog(entry, existingInv),
+                                icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                                label: const Text('Invoice'),
+                                style: OutlinedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                ),
+                              ),
+                            if (entry.visit.status != 'Completed')
+                              ElevatedButton.icon(
+                                onPressed: () => _markCompleted(entry),
+                                icon: const Icon(Icons.check_circle_outline, size: 16),
+                                label: const Text('Mark as Completed'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.statusSuccess,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _statPill(String text, Color bg, Color fg) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(16)),
+      child: Text(text, style: TextStyle(color: fg, fontSize: 12, fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+class _CustomChargeRowControllers {
+  final TextEditingController titleCtrl;
+  final TextEditingController amountCtrl;
+
+  _CustomChargeRowControllers({String title = '', String amount = ''})
+      : titleCtrl = TextEditingController(text: title),
+        amountCtrl = TextEditingController(text: amount);
+
+  void dispose() {
+    titleCtrl.dispose();
+    amountCtrl.dispose();
+  }
+}
+
+class _DoctorTreatmentDialog extends StatefulWidget {
+  final StorageService storage;
+  final Patient patient;
+  final VisitRecord visit;
+  final Invoice? existingInvoice;
+
+  const _DoctorTreatmentDialog({
+    required this.storage,
+    required this.patient,
+    required this.visit,
+    this.existingInvoice,
+  });
+
+  @override
+  State<_DoctorTreatmentDialog> createState() => _DoctorTreatmentDialogState();
+}
+
+class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
+  final _complaintCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
+  final _otherDoctorCtrl = TextEditingController();
+  final _consultCtrl = TextEditingController(text: '0');
+  final _treatmentNosCtrl = TextEditingController(text: '1');
+  final _treatmentRateCtrl = TextEditingController(text: '0');
+  final _xrayCtrl = TextEditingController(text: '0');
+  final _pharmacyCtrl = TextEditingController(text: '0');
+  final _advanceCtrl = TextEditingController(text: '0');
+
+  final List<String> _selectedTreatments = [];
+  final List<_CustomChargeRowControllers> _customRows = [];
+
+  String _selectedDoctor = kClinicDoctors.first;
+  String? _primaryProcedure;
+  String _paymentMode = 'Cash';
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final v = widget.visit;
+    final inv = widget.existingInvoice;
+
+    final rawDoc = (inv?.doctor.isNotEmpty == true ? inv!.doctor : (v.doctor.isNotEmpty ? v.doctor : widget.patient.doctor)).trim();
+    if (rawDoc.isNotEmpty) {
+      if (kClinicDoctors.contains(rawDoc)) {
+        _selectedDoctor = rawDoc;
+      } else {
+        _selectedDoctor = 'Other (Type Manually)';
+        _otherDoctorCtrl.text = rawDoc;
+      }
+    }
+
+    _complaintCtrl.text = v.chiefComplaint.isNotEmpty ? v.chiefComplaint : widget.patient.diseaseHistory;
+    _notesCtrl.text = inv?.notes.isNotEmpty == true ? inv!.notes : v.notes;
+
+    final initialTreatmentStr = inv?.treatment.isNotEmpty == true ? inv!.treatment : v.treatment;
+    if (initialTreatmentStr.isNotEmpty) {
+      for (final part in initialTreatmentStr.split(',')) {
+        final trimmed = part.trim();
+        if (trimmed.isNotEmpty && !_selectedTreatments.contains(trimmed)) {
+          _selectedTreatments.add(trimmed);
+        }
+      }
+      if (_selectedTreatments.isNotEmpty && kDentalTreatments.contains(_selectedTreatments.first)) {
+        _primaryProcedure = _selectedTreatments.first;
+      }
+    }
+
+    final consult = inv?.consultationCharge ?? v.consultationCharge;
+    final xray = inv?.xrayCharge ?? v.xrayCharge;
+    final pharm = inv?.pharmacyCharge ?? v.pharmacyCharge;
+    final trNos = (inv?.treatmentNos ?? v.treatmentNos) > 0 ? (inv?.treatmentNos ?? v.treatmentNos) : 1;
+    final trCharge = inv?.treatmentCharge ?? v.treatmentCharge;
+    final trRate = (inv?.treatmentRate ?? v.treatmentRate) > 0
+        ? (inv?.treatmentRate ?? v.treatmentRate)
+        : (trCharge > 0 ? trCharge / trNos : 0.0);
+    final advance = inv?.advancePayment ?? v.advancePayment;
+
+    _consultCtrl.text = consult > 0 ? consult.toStringAsFixed(0) : '0';
+    _xrayCtrl.text = xray > 0 ? xray.toStringAsFixed(0) : '0';
+    _pharmacyCtrl.text = pharm > 0 ? pharm.toStringAsFixed(0) : '0';
+    _treatmentNosCtrl.text = trNos.toString();
+    _treatmentRateCtrl.text = trRate > 0 ? trRate.toStringAsFixed(0) : '0';
+    _advanceCtrl.text = advance > 0 ? advance.toStringAsFixed(0) : '0';
+
+    final mode = (inv?.paymentMode.isNotEmpty == true ? inv!.paymentMode : v.paymentMode).trim();
+    if (['Cash', 'UPI / Online', 'Card', 'Pending'].contains(mode)) {
+      _paymentMode = mode;
+    }
+
+    final customs = inv?.customCharges.isNotEmpty == true ? inv!.customCharges : v.customCharges;
+    for (final c in customs) {
+      _customRows.add(_CustomChargeRowControllers(title: c.title, amount: c.amount.toStringAsFixed(0)));
+    }
+  }
+
+  @override
+  void dispose() {
+    _complaintCtrl.dispose();
+    _notesCtrl.dispose();
+    _otherDoctorCtrl.dispose();
+    _consultCtrl.dispose();
+    _treatmentNosCtrl.dispose();
+    _treatmentRateCtrl.dispose();
+    _xrayCtrl.dispose();
+    _pharmacyCtrl.dispose();
+    _advanceCtrl.dispose();
+    for (final r in _customRows) {
+      r.dispose();
+    }
+    super.dispose();
+  }
+
+  double _parseNum(TextEditingController c) => double.tryParse(c.text.trim()) ?? 0.0;
+
+  int get _treatmentNos => (int.tryParse(_treatmentNosCtrl.text.trim()) ?? 1).clamp(1, 99);
+
+  double get _treatmentCharge => _parseNum(_treatmentRateCtrl) * _treatmentNos;
+
+  double get _customTotal => _customRows.fold<double>(0.0, (s, r) => s + _parseNum(r.amountCtrl));
+
+  double get _totalAmount =>
+      _parseNum(_consultCtrl) + _treatmentCharge + _parseNum(_xrayCtrl) + _parseNum(_pharmacyCtrl) + _customTotal;
+
+  double get _balanceRemaining => max(0.0, _totalAmount - _parseNum(_advanceCtrl));
+
+  String get _effectiveDoctor =>
+      _selectedDoctor == 'Other (Type Manually)' ? _otherDoctorCtrl.text.trim() : _selectedDoctor;
+
+  void _addTreatment(String treatment) {
+    if (treatment.trim().isEmpty) return;
+    setState(() {
+      if (!_selectedTreatments.contains(treatment)) {
+        _selectedTreatments.add(treatment);
+      }
+      _primaryProcedure ??= kDentalTreatments.contains(treatment) ? treatment : _primaryProcedure;
+      if (_parseNum(_treatmentRateCtrl) <= 0 && kTreatmentSuggestedCharges.containsKey(treatment)) {
+        _treatmentRateCtrl.text = kTreatmentSuggestedCharges[treatment]!.toStringAsFixed(0);
+      }
+    });
+  }
+
+  Future<void> _openTreatmentPicker() async {
+    final all = kDentalTreatments.toSet().toList();
+    String filter = '';
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) {
+          final visible = filter.trim().isEmpty
+              ? all
+              : all.where((t) => t.toLowerCase().contains(filter.trim().toLowerCase())).toList();
+          return AlertDialog(
+            title: const Text('Select Dental Treatment'),
+            content: SizedBox(
+              width: 380,
+              height: 380,
+              child: Column(
+                children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(hintText: 'Search treatment...', prefixIcon: Icon(Icons.search)),
+                    onChanged: (v) => setModalState(() => filter = v),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (_, idx) {
+                        final item = visible[idx];
+                        final suggested = kTreatmentSuggestedCharges[item];
+                        return ListTile(
+                          dense: true,
+                          title: Text(item, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          trailing: suggested != null ? Text('₹${suggested.toStringAsFixed(0)}') : null,
+                          onTap: () => Navigator.of(ctx).pop(item),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close')),
+            ],
+          );
+        },
+      ),
+    );
+    if (picked != null) _addTreatment(picked);
+  }
+
+  Future<void> _generateInvoice() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+
+    final now = DateTime.now();
+    final existingId = widget.existingInvoice?.id.trim() ?? widget.visit.invoiceId.trim();
+    final invoiceId = existingId.isNotEmpty
+        ? existingId
+        : 'INV-${DateFormat('yyyyMMdd').format(now)}-${1000 + Random().nextInt(9000)}';
+    final visitId = widget.visit.visitId.trim().isNotEmpty
+        ? widget.visit.visitId
+        : 'VIS-${DateFormat('yyyyMMdd').format(now)}-${1000 + Random().nextInt(9000)}';
+
+    final treatmentStr = _selectedTreatments.isNotEmpty
+        ? _selectedTreatments.join(', ')
+        : (_primaryProcedure ?? _notesCtrl.text.trim());
+    final customItems = _customRows
+        .where((r) => r.titleCtrl.text.trim().isNotEmpty && _parseNum(r.amountCtrl) > 0)
+        .map((r) => CustomChargeItem(title: r.titleCtrl.text.trim(), amount: _parseNum(r.amountCtrl)))
+        .toList();
+
+    final invoice = Invoice(
+      id: invoiceId,
+      patientName: widget.patient.name,
+      phone: widget.patient.phone,
+      doctor: _effectiveDoctor.isNotEmpty ? _effectiveDoctor : widget.patient.doctor,
+      date: widget.visit.date.isNotEmpty ? widget.visit.date : DateFormat('yyyy-MM-dd').format(now),
+      address: widget.patient.address,
+      opNumber: widget.patient.opNumber,
+      consultationCharge: _parseNum(_consultCtrl),
+      xrayCharge: _parseNum(_xrayCtrl),
+      pharmacyCharge: _parseNum(_pharmacyCtrl),
+      treatmentCharge: _treatmentCharge,
+      treatment: treatmentStr,
+      treatmentNos: _treatmentNos,
+      treatmentRate: _parseNum(_treatmentRateCtrl),
+      customCharges: customItems,
+      totalAmount: _totalAmount,
+      advancePayment: _parseNum(_advanceCtrl),
+      balanceRemaining: _balanceRemaining,
+      paymentMode: _paymentMode,
+      notes: _notesCtrl.text.trim(),
+    );
+
+    final nextStatus = widget.visit.status == 'Completed' ? 'Completed' : 'Invoice Generated';
+    await widget.storage.saveInvoice(invoice, visitId: visitId, visitStatus: nextStatus);
+
+    bool synced = false;
+    try {
+      final res = await ApiService.completePatientTreatmentOnline(
+        patient: widget.patient,
+        invoice: invoice,
+        visitId: visitId,
+        visitStatus: nextStatus,
+        chiefComplaint: _complaintCtrl.text.trim(),
+      );
+      synced = res != null && res['status'] == 'success';
+    } catch (_) {}
+
+    if (!synced) {
+      await widget.storage.queuePendingRegistration(
+        widget.patient,
+        invoice,
+        action: 'completePatientTreatment',
+        visitId: visitId,
+        visitStatus: nextStatus,
+        chiefComplaint: _complaintCtrl.text.trim(),
+      );
+    }
+
+    if (!mounted) return;
+    setState(() => _saving = false);
+    Navigator.of(context).pop(invoice);
+  }
+
+  Future<void> _markCompletedDirectly() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    await widget.storage.updatePatientVisitStatus(
+      patient: widget.patient,
+      visitId: widget.visit.visitId,
+      invoiceId: widget.visit.invoiceId,
+      status: 'Completed',
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    Navigator.of(context).pop();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('${widget.patient.name} marked as Completed.'),
+        backgroundColor: AppTheme.statusSuccess,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasAllergy = widget.patient.drugAllergies.trim().isNotEmpty &&
+        widget.patient.drugAllergies.trim().toLowerCase() != 'none';
+    final procedures = kDentalTreatments.toSet().toList();
+    if (_primaryProcedure != null && !procedures.contains(_primaryProcedure)) {
+      procedures.insert(0, _primaryProcedure!);
+    }
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Doctor Treatment & Invoice',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.borderLight),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${widget.patient.name} ${widget.patient.opNumber.isNotEmpty ? '(OP: ${widget.patient.opNumber})' : ''}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Phone: ${widget.patient.phone} • Age/Gender: ${widget.patient.age} / ${widget.patient.gender} • Date: ${widget.visit.date}',
+                      style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
+                    ),
+                    if (widget.patient.medicalHistory.isNotEmpty && widget.patient.medicalHistory != 'None') ...[
+                      const SizedBox(height: 4),
+                      Text('Medical History: ${widget.patient.medicalHistory}', style: const TextStyle(fontSize: 12)),
+                    ],
+                    if (hasAllergy) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '⚠️ Drug Allergy Alert: ${widget.patient.drugAllergies}',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFB91C1C)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedDoctor,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Consulting Doctor'),
+                items: kClinicDoctors
+                    .map((d) => DropdownMenuItem(value: d, child: Text(d, overflow: TextOverflow.ellipsis)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedDoctor = v);
+                },
+              ),
+              if (_selectedDoctor == 'Other (Type Manually)') ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _otherDoctorCtrl,
+                  decoration: const InputDecoration(labelText: 'Doctor Name'),
+                ),
+              ],
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _complaintCtrl,
+                decoration: const InputDecoration(labelText: 'Chief Complaint / Clinical Findings'),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  const Text('Treatments / Procedures', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                  TextButton.icon(
+                    onPressed: _openTreatmentPicker,
+                    icon: const Icon(Icons.add_circle_outline, size: 17),
+                    label: const Text('Browse All Treatments'),
+                  ),
+                ],
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  'CONSULTATION',
+                  'SCALING',
+                  'COMPOSITE',
+                  'RCT',
+                  'NORMAL EXTRACTION',
+                  'CROWN PFM',
+                  'DENTAL RADIOGRAPHS',
+                ].map((item) {
+                  final selected = _selectedTreatments.contains(item);
+                  return FilterChip(
+                    label: Text(item, style: const TextStyle(fontSize: 11.5)),
+                    selected: selected,
+                    onSelected: (on) {
+                      setState(() {
+                        if (on) {
+                          _addTreatment(item);
+                        } else {
+                          _selectedTreatments.remove(item);
+                        }
+                      });
+                    },
+                  );
+                }).toList(),
+              ),
+              if (_selectedTreatments.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: _selectedTreatments
+                      .map(
+                        (t) => Chip(
+                          label: Text(t, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          onDeleted: () => setState(() => _selectedTreatments.remove(t)),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _primaryProcedure,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Primary Procedure (for Rate & Quantity)'),
+                items: procedures
+                    .map((p) => DropdownMenuItem(value: p, child: Text(p, overflow: TextOverflow.ellipsis)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val == null) return;
+                  setState(() {
+                    _primaryProcedure = val;
+                    if (!_selectedTreatments.contains(val)) _selectedTreatments.add(val);
+                    if (kTreatmentSuggestedCharges.containsKey(val)) {
+                      _treatmentRateCtrl.text = kTreatmentSuggestedCharges[val]!.toStringAsFixed(0);
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _consultCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: '🩺 Consultation Charge (₹)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _treatmentRateCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: '🦷 Treatment Rate (₹)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  SizedBox(
+                    width: 72,
+                    child: TextFormField(
+                      controller: _treatmentNosCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Nos'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _xrayCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'X-Ray Charge (₹)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _pharmacyCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Pharmacy Charge (₹)'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                children: [
+                  const Text('Custom Additional Charges', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  TextButton.icon(
+                    onPressed: () => setState(() => _customRows.add(_CustomChargeRowControllers())),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('Add Charge'),
+                  ),
+                ],
+              ),
+              ..._customRows.asMap().entries.map((entry) {
+                final idx = entry.key;
+                final row = entry.value;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextFormField(
+                          controller: row.titleCtrl,
+                          decoration: const InputDecoration(labelText: 'Charge Name'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextFormField(
+                          controller: row.amountCtrl,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(labelText: 'Amount (₹)'),
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, color: AppTheme.statusDanger),
+                        onPressed: () {
+                          setState(() {
+                            _customRows.removeAt(idx).dispose();
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                );
+              }),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _advanceCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Advance Payment (₹)'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _paymentMode,
+                      decoration: const InputDecoration(labelText: 'Payment Mode'),
+                      items: ['Cash', 'UPI / Online', 'Card', 'Pending']
+                          .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _paymentMode = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _notesCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Clinical Notes / Prescription / Remarks'),
+              ),
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppTheme.primarySubtle.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppTheme.primaryLight),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Total Due', style: TextStyle(fontWeight: FontWeight.w700)),
+                        Text(
+                          '₹${_totalAmount.toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppTheme.primaryDark),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Balance Remaining', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        Text(
+                          '₹${_balanceRemaining.toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                alignment: WrapAlignment.end,
+                children: [
+                  if (widget.visit.status != 'Completed')
+                    OutlinedButton.icon(
+                      onPressed: _saving ? null : _markCompletedDirectly,
+                      icon: const Icon(Icons.check_circle_outline, size: 17),
+                      label: const Text('Mark as Completed'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF15803D),
+                        side: const BorderSide(color: Color(0xFF16A34A)),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      ),
+                    ),
+                  ElevatedButton.icon(
+                    onPressed: _saving ? null : _generateInvoice,
+                    icon: _saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.receipt_long_rounded, size: 18),
+                    label: Text(widget.existingInvoice != null ? 'Update & View Invoice' : 'Generate Invoice'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.primaryTeal,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+

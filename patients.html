@@ -50,6 +50,10 @@
                     <span class="nav-icon">📋</span>
                     <span>Registration & Revisit</span>
                 </a>
+                <a href="doctor.html" class="sidebar-link" data-tooltip="Doctor Treatments & Billing">
+                    <span class="nav-icon">🩺</span>
+                    <span>Doctor Treatments</span>
+                </a>
                 <a href="appointments.html" class="sidebar-link" data-tooltip="Appointments & Calendar">
                     <span class="nav-icon">📅</span>
                     <span>Appointments & Calendar</span>
@@ -156,6 +160,10 @@
                         <span class="btn-icon">🔄</span>
                         <span class="btn-text">Sync Sheet</span>
                         <div class="loader loader-small" id="patientsLoader" style="display: none;"></div>
+                    </button>
+                    <button type="button" id="importPatientsBtn" class="patient-sync-btn" style="background: #1e3a8a; border-color: #1e3a8a;" title="Import patients from CSV or JSON into Google Sheets">
+                        <span class="btn-icon">📥</span>
+                        <span class="btn-text">Import Patients</span>
                     </button>
                 </div>
 
@@ -272,11 +280,14 @@
             </div>
 
             <div class="modal-footer-actions">
+                <button type="button" class="mini-btn" id="modalRevisitBtn" style="background: #f0fdfa; color: #0f766e; border: 1px solid #99f6e4; padding: 0.65rem 1.2rem; border-radius: 8px; font-weight: 700; cursor: pointer; font-family: inherit;">
+                    <span>🔄</span> Revisit
+                </button>
                 <button type="button" class="mini-btn" id="modalBookAptBtn" style="background: #e0e7ff; color: #4338ca; padding: 0.65rem 1.2rem; border-radius: 8px; font-weight: 600; border: none; cursor: pointer; font-family: inherit;">
                     <span>📅</span> Book Appointment
                 </button>
                 <button type="button" class="mini-btn" id="modalSearchBtn" style="background: #0d9488; color: white; padding: 0.65rem 1.2rem; border-radius: 8px; font-weight: 600; border: none; cursor: pointer; font-family: inherit;">
-                    <span>🔍</span> Search & Invoices
+                    <span>🔍</span> Search &amp; Invoices
                 </button>
                 <button type="button" class="btn-print-inv" id="modalPrintBtn">
                     <span>🖨️</span> Print Profile
@@ -288,6 +299,146 @@
         </div>
     </div>
 
+    <!-- Multi-Invoice Selector Modal (Mirrors Flutter _showInvoiceSelectorSheet) -->
+    <div id="invoiceSelectorModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 560px;">
+            <div class="modal-header-bar">
+                <div>
+                    <h3 id="invSelectorPatientTitle" style="margin:0;">🧾 Patient Invoices</h3>
+                    <div id="invSelectorSubtitle" style="font-size:0.8rem; color:#64748b;">Select an invoice to view or download</div>
+                </div>
+                <button type="button" class="btn-close-modal" id="closeInvSelectorBtn">&times;</button>
+            </div>
+            <div id="invSelectorList" style="padding: 1.25rem 1.5rem; max-height: 65vh; overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem;"></div>
+        </div>
+    </div>
+
+    <!-- Direct Invoice Receipt Modal (Mirrors Flutter InvoiceReceiptDialog) -->
+    <div id="invoiceModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal">
+            <div class="modal-header-bar">
+                <h3><span>🧾</span> Patient Invoice Receipt</h3>
+                <button type="button" class="btn-close-modal" id="closeInvoiceModalBtn">&times;</button>
+            </div>
+            <div class="invoice-paper" id="invoicePaper">
+                <div class="ref-inv-wrapper">
+                    <div class="ref-inv-header">
+                        <div class="ref-inv-header-left">
+                            <div class="ref-inv-clinic-title">MANJALY MULTI SPECIALITY DENTAL CARE</div>
+                            <div class="ref-inv-clinic-addr">Near MJ Supermarket ,Valakkavu Mulayam p.o,Thrissur,Kerala-680751</div>
+                            <div class="ref-inv-clinic-phone">Mobile: 6238497517,9072467117</div>
+                        </div>
+                        <div class="ref-inv-header-right">
+                            <img src="assets/img/logo.png" alt="Manjaly Dental Care Logo" class="ref-inv-logo" id="invModalLogo">
+                        </div>
+                    </div>
+                    <div class="ref-inv-divider"></div>
+                    <div class="ref-inv-meta-row">
+                        <div class="ref-inv-meta-left">
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
+                        </div>
+                        <div class="ref-inv-meta-right">
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDoctor">-</span></div>
+                        </div>
+                    </div>
+                    <table class="ref-inv-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 8%; text-align: center;">#</th>
+                                <th style="width: 48%; text-align: left;">Treatment</th>
+                                <th style="width: 12%; text-align: center;">Nos</th>
+                                <th style="width: 16%; text-align: right;">Rate</th>
+                                <th style="width: 16%; text-align: right;">Amount</th>
+                            </tr>
+                        </thead>
+                        <tbody id="invModalTableBody"></tbody>
+                        <tfoot>
+                            <tr class="ref-inv-net-row">
+                                <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
+                            </tr>
+                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
+                                <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
+                                <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                    <div class="ref-inv-footer">
+                        <div class="ref-inv-footer-seal">
+                            <img src="assets/img/Hospital Seal.jpg" alt="Authorized Hospital Seal" class="ref-inv-hosp-seal" id="invModalSeal">
+                        </div>
+                        <div class="ref-inv-footer-company">FOR MANJALY MULTI SPECIALITY DENTAL CARE</div>
+                        <div class="ref-inv-footer-sign">
+                            <div class="ref-inv-sign-wrap">
+                                <img src="assets/img/sign.jpg" alt="Doctor Signature" class="ref-inv-sign-img" id="invModalSign">
+                                <img src="assets/img/drseal.jpg" alt="Doctor Seal" class="ref-inv-drseal-img" id="invModalDrSeal">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="inv-drive-notice" id="invDriveNotice" style="display: none; margin-top: 1rem;">
+                    <span>📁</span>
+                    <span>Stored in Google Drive: <a href="#" target="_blank" id="invDriveLink">Open File in Google Drive</a></span>
+                </div>
+            </div>
+            <div class="modal-footer-actions">
+                <button type="button" class="btn-bw-toggle" id="toggleBwModeBtn"><span>🌓</span> B&amp;W Mode</button>
+                <button type="button" class="btn-whatsapp-inv" id="shareWhatsappBtn"><span>💬</span> Share to WhatsApp</button>
+                <button type="button" class="btn-print-inv" id="printInvoiceBtn"><span>🖨️</span> Print Invoice</button>
+                <button type="button" class="btn-download-inv" id="downloadInvoiceBtn"><span>📥</span> Download Invoice</button>
+                <button type="button" class="btn-close-inv" id="doneInvoiceBtn">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Import Patients Modal -->
+    <div id="importPatientsModalOverlay" class="invoice-modal-overlay">
+        <div class="invoice-modal" style="max-width: 620px;">
+            <div class="modal-header-bar">
+                <h3><span>📥</span> Import Patients to Google Sheet</h3>
+                <button type="button" class="btn-close-modal" id="closeImportModalBtn">&times;</button>
+            </div>
+            <div style="padding: 1.5rem; max-height: 75vh; overflow-y: auto;">
+                <p style="font-size: 0.88rem; color: #475569; margin: 0 0 1rem 0;">
+                    Upload a <strong>.csv</strong> or <strong>.json</strong> file, or paste patient rows below. Columns supported:
+                    <code>OP Number, Full Name, Phone, Address, Age, Gender, Doctor, Medical History, Disease History</code>.
+                    Blank OP Numbers are auto-assigned uniquely.
+                </p>
+                <div style="display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.9rem;">
+                    <label for="importFileInput" style="background: #f0fdfa; color: #0f766e; border: 1.5px dashed #0d9488; padding: 0.55rem 1rem; border-radius: 8px; font-weight: 700; font-size: 0.84rem; cursor: pointer;">
+                        📂 Choose CSV / JSON File
+                    </label>
+                    <input type="file" id="importFileInput" accept=".csv,.txt,.json" style="display: none;">
+                    <button type="button" id="downloadSampleCsvBtn" style="background: #f8fafc; color: #334155; border: 1px solid #cbd5e1; padding: 0.55rem 0.9rem; border-radius: 8px; font-weight: 600; font-size: 0.82rem; cursor: pointer;">
+                        📄 Download Sample CSV
+                    </button>
+                </div>
+                <textarea id="importPatientsText" rows="7" placeholder="OP Number,Full Name,Phone,Address,Age,Gender,Doctor&#10;OP-2612-101,Asha Nair,9876501234,Thrissur,32,Female,Dr. Jeswin Jose BDS"
+                    style="width: 100%; padding: 0.75rem; border: 1.5px solid #cbd5e1; border-radius: 8px; font-family: monospace; font-size: 0.82rem; box-sizing: border-box;"></textarea>
+                <div id="importPreviewBox" style="margin-top: 0.75rem; padding: 0.65rem 0.9rem; border-radius: 8px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 0.83rem; color: #334155;">
+                    Paste CSV/JSON or choose a file to preview patient records.
+                </div>
+                <div style="display: flex; justify-content: flex-end; gap: 0.65rem; margin-top: 1.1rem;">
+                    <button type="button" id="cancelImportBtn" style="background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; padding: 0.65rem 1.1rem; border-radius: 8px; font-weight: 600; cursor: pointer;">Cancel</button>
+                    <button type="button" id="confirmImportBtn" style="background: #0d9488; color: white; border: none; padding: 0.65rem 1.25rem; border-radius: 8px; font-weight: 700; cursor: pointer;">📥 Import &amp; Sync to Sheet</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script src="assets/img/invoice-assets.js"></script>
+    <script src="clinic-core.js"></script>
     <script src="sidebar.js"></script>
     <script src="patients.js"></script>
 </body>

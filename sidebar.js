@@ -94,10 +94,11 @@
         const navLinks = appSidebar.querySelectorAll('.sidebar-link');
         navLinks.forEach(link => {
             link.addEventListener('click', (e) => {
-                // If this is the accounts link and current role is staff, intercept
-                if (link.getAttribute('href') === 'accounts.html' && getRole() === 'staff') {
+                // If this is a Doctor/Admin-only link and current role is staff, intercept
+                const href = link.getAttribute('href');
+                if ((href === 'accounts.html' || href === 'doctor.html') && getRole() === 'staff') {
                     e.preventDefault();
-                    showAdminRequiredModal();
+                    showAdminRequiredModal(href);
                     return;
                 }
                 if (window.innerWidth <= 992) {
@@ -129,7 +130,7 @@
                 : 'background:#dc2626;color:white;padding:0.75rem 1.25rem;border-radius:8px;font-weight:700;margin-top:8px;box-shadow:0 4px 12px rgba(0,0,0,0.15);animation:fadeIn 0.25s ease;';
             toast.textContent = msg;
             container.appendChild(toast);
-            setTimeout(() => { toast.remove(); }, 3500);
+            setTimeout(() => { toast.remove(); }, 4000);
         }
 
         function actuallySetRole(role) {
@@ -254,10 +255,10 @@
             roleBox.innerHTML = `
                 <div class="sidebar-role-label">
                     <span>PORTAL ROLE</span>
-                    <span style="opacity:0.85;">${current === 'admin' ? '👑 Dr. Jeswin (Admin)' : '👤 RESTRICTED'}</span>
+                    <span style="opacity:0.85;">${current === 'admin' ? '👑 Doctor / Admin' : '👤 Staff'}</span>
                 </div>
                 <div class="sidebar-role-toggle">
-                    <button type="button" class="role-btn ${current === 'admin' ? 'active' : ''}" data-role="admin">👑 Admin (Dr. Jeswin)</button>
+                    <button type="button" class="role-btn ${current === 'admin' ? 'active' : ''}" data-role="admin">👑 Doctor / Admin</button>
                     <button type="button" class="role-btn ${current === 'staff' ? 'active' : ''}" data-role="staff">👤 Staff</button>
                 </div>
             `;
@@ -295,29 +296,39 @@
 
         function updateAccountsLinkAccess() {
             const role = getRole();
-            const accountsLink = appSidebar.querySelector('a[href="accounts.html"]');
-            if (accountsLink) {
-                let badge = accountsLink.querySelector('.role-lock-badge');
+            const restrictedTargets = [
+                { selector: 'a[href="accounts.html"]', label: 'Admin Only: Restricted for Staff', badgeText: '🔒 Admin' },
+                { selector: 'a[href="doctor.html"]', label: 'Doctor / Admin Only: Unlock Doctor Mode', badgeText: '🔒 Doctor' }
+            ];
+            restrictedTargets.forEach(item => {
+                const linkEl = appSidebar.querySelector(item.selector);
+                if (!linkEl) return;
+                let badge = linkEl.querySelector('.role-lock-badge');
                 if (role === 'staff') {
-                    accountsLink.classList.add('role-locked');
-                    accountsLink.setAttribute('title', 'Admin Only: Restricted for Staff');
+                    linkEl.classList.add('role-locked');
+                    linkEl.setAttribute('title', item.label);
                     if (!badge) {
                         badge = document.createElement('span');
                         badge.className = 'role-lock-badge';
-                        badge.textContent = '🔒 Admin';
-                        accountsLink.appendChild(badge);
+                        badge.textContent = item.badgeText;
+                        linkEl.appendChild(badge);
+                    } else {
+                        badge.textContent = item.badgeText;
                     }
                 } else {
-                    accountsLink.classList.remove('role-locked');
-                    accountsLink.removeAttribute('title');
+                    linkEl.classList.remove('role-locked');
+                    linkEl.removeAttribute('title');
                     if (badge) badge.remove();
                 }
-            }
+            });
         }
 
-        function showAdminRequiredModal() {
+        function showAdminRequiredModal(targetHref = 'accounts.html') {
             const existing = document.getElementById('adminRequiredModal');
             if (existing) existing.remove();
+
+            const isDoctorTarget = String(targetHref).includes('doctor');
+            const featureName = isDoctorTarget ? 'Doctor Treatments &amp; Invoice Generation' : 'Accounts &amp; Revenue';
 
             const modal = document.createElement('div');
             modal.id = 'adminRequiredModal';
@@ -325,10 +336,10 @@
             modal.innerHTML = `
                 <div style="background:white;border-radius:16px;max-width:440px;width:100%;padding:1.75rem;text-align:center;box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
                     <div style="width:54px;height:54px;border-radius:50%;background:#fee2e2;color:#dc2626;font-size:1.75rem;display:flex;align-items:center;justify-content:center;margin:0 auto 1rem;">🔒</div>
-                    <h3 style="font-size:1.25rem;font-weight:800;color:#0f172a;margin-bottom:0.5rem;">Admin Access Required</h3>
-                    <p style="font-size:0.9rem;color:#64748b;line-height:1.5;margin-bottom:1.5rem;">Only clinic administrators (Dr. Jeswin) have the right to view Accounts &amp; Revenue. Your current active role is <strong>Staff</strong>.</p>
+                    <h3 style="font-size:1.25rem;font-weight:800;color:#0f172a;margin-bottom:0.5rem;">${isDoctorTarget ? 'Doctor / Admin Access Required' : 'Admin Access Required'}</h3>
+                    <p style="font-size:0.9rem;color:#64748b;line-height:1.5;margin-bottom:1.5rem;">Only Doctors / Administrators (Dr. Jeswin) can access ${featureName}. Your current active role is <strong>Staff</strong>.</p>
                     <div style="display:flex;gap:0.6rem;justify-content:center;">
-                        <button type="button" id="modalSwitchAdminBtn" style="background:#0f766e;color:white;border:none;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;cursor:pointer;">👑 Switch to Admin Mode</button>
+                        <button type="button" id="modalSwitchAdminBtn" style="background:#0f766e;color:white;border:none;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;cursor:pointer;">👑 Unlock Doctor / Admin</button>
                         <button type="button" id="modalCloseAdminBtn" style="background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;padding:0.65rem 1rem;border-radius:8px;font-weight:600;cursor:pointer;">Cancel</button>
                     </div>
                 </div>
@@ -338,7 +349,7 @@
             document.getElementById('modalSwitchAdminBtn').addEventListener('click', () => {
                 modal.remove();
                 setRole('admin', () => {
-                    window.location.href = 'accounts.html';
+                    window.location.href = targetHref || 'accounts.html';
                 });
             });
             document.getElementById('modalCloseAdminBtn').addEventListener('click', () => {
@@ -351,7 +362,9 @@
 
         function enforceAccountsPageAccess() {
             const loc = (window.location.pathname || '').toLowerCase();
-            if (!loc.includes('accounts.html') && !loc.endsWith('/accounts')) {
+            const isAccounts = loc.includes('accounts.html') || loc.endsWith('/accounts');
+            const isDoctorPage = loc.includes('doctor.html') || loc.endsWith('/doctor');
+            if (!isAccounts && !isDoctorPage) {
                 return;
             }
             const role = getRole();
@@ -359,24 +372,26 @@
             if (!container) return;
 
             let restrictedCard = document.getElementById('accountsRestrictedCard');
-            const accountsSections = container.querySelectorAll('.accounts-header, .stat-cards-grid, .period-filter-bar, .category-cards-grid, .charts-grid, .payment-modes-card, .ledger-card, .revenue-alert');
+            const pageSections = Array.from(container.children).filter(el => el.id !== 'accountsRestrictedCard');
 
             if (role === 'staff') {
-                accountsSections.forEach(el => { el.style.display = 'none'; });
+                pageSections.forEach(el => { el.style.display = 'none'; });
                 if (!restrictedCard) {
                     restrictedCard = document.createElement('div');
                     restrictedCard.id = 'accountsRestrictedCard';
                     restrictedCard.className = 'admin-restricted-view fade-in';
                     restrictedCard.innerHTML = `
-                        <div class="restricted-icon">🔒</div>
-                        <h2>Admin Access Restricted</h2>
-                        <p>Only clinic administrators (Dr. Jeswin) have the right to view Accounts &amp; Revenue analytics. Your current active role is <strong>Staff</strong>.</p>
+                        <div class="restricted-icon">${isDoctorPage ? '🩺' : '🔒'}</div>
+                        <h2>${isDoctorPage ? 'Doctor / Admin Mode Required' : 'Admin Access Restricted'}</h2>
+                        <p>${isDoctorPage
+                            ? 'Only Doctors / Administrators (Dr. Jeswin) can enter treatments, generate invoices, and mark consultations completed. Your current active role is <strong>Staff</strong>.'
+                            : 'Only clinic administrators (Dr. Jeswin) have the right to view Accounts &amp; Revenue analytics. Your current active role is <strong>Staff</strong>.'}</p>
                         <div style="display:flex;gap:0.75rem;justify-content:center;flex-wrap:wrap;">
                             <button type="button" id="cardSwitchAdminBtn" style="background:#0f766e;color:white;padding:0.65rem 1.25rem;border-radius:8px;font-weight:700;border:none;cursor:pointer;">
-                                👑 Switch to Admin Mode
+                                👑 Unlock Doctor / Admin Mode
                             </button>
-                            <a href="appointments.html" style="background:#f1f5f9;color:#334155;padding:0.65rem 1.25rem;border-radius:8px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;display:inline-block;">
-                                📅 Go to Appointments
+                            <a href="index.html" style="background:#f1f5f9;color:#334155;padding:0.65rem 1.25rem;border-radius:8px;font-weight:600;text-decoration:none;border:1px solid #cbd5e1;display:inline-block;">
+                                📋 Go to Registration
                             </a>
                         </div>
                     `;
@@ -389,7 +404,7 @@
                 }
             } else {
                 if (restrictedCard) restrictedCard.style.display = 'none';
-                accountsSections.forEach(el => { el.style.display = ''; });
+                pageSections.forEach(el => { el.style.display = ''; });
             }
         }
 
