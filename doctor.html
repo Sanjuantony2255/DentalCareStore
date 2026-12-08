@@ -250,7 +250,9 @@
                                 <label for="docFilterDoctorSelect">🩺 Doctor:</label>
                                 <select id="docFilterDoctorSelect">
                                     <option value="all">All Doctors</option>
+                                    <option value="__MANUAL__">✏️ Type Doctor Manually...</option>
                                 </select>
+                                <input type="text" id="docFilterDoctorCustomInput" placeholder="Type doctor name..." style="display: none; min-width: 150px; padding: 0.42rem 0.65rem; border: 1px solid #0d9488; border-radius: 8px; font-size: 0.84rem;">
                             </div>
                         </div>
 
@@ -384,6 +386,10 @@
                                 </select>
                             </div>
                         </div>
+                        <div class="input-group" id="docCustomTreatmentGroup" style="display: none; margin-bottom: 1rem;">
+                            <input type="text" id="docCustomTreatmentInput" placeholder=" ">
+                            <label for="docCustomTreatmentInput" class="active-label">✏️ Enter Treatment / Procedure Manually</label>
+                        </div>
 
                         <div class="charge-presets-row" style="margin-bottom: 1rem;">
                             <span style="font-size: 0.8rem; font-weight: 700; color: #475569; display: flex; align-items: center;">Consult:</span>
@@ -428,8 +434,13 @@
                                     <option value="UPI / Online" selected>UPI / Online</option>
                                     <option value="Card">Card</option>
                                     <option value="Pending">Payment Pending</option>
+                                    <option value="Other">Other / Enter Manually...</option>
                                 </select>
                                 <label for="docPaymentMode" class="active-label">Payment Mode</label>
+                            </div>
+                            <div class="input-group" id="docPaymentModeCustomGroup" style="display: none;">
+                                <input type="text" id="docPaymentModeCustom" placeholder=" ">
+                                <label for="docPaymentModeCustom" class="active-label">Enter Payment Mode Manually</label>
                             </div>
                         </div>
 

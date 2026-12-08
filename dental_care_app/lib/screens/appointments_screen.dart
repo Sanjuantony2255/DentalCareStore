@@ -637,8 +637,10 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
 
     final timeSlots = [
       '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM',
-      '11:30 AM', '02:00 PM', '02:30 PM', '04:00 PM', '05:30 PM'
+      '11:30 AM', '02:00 PM', '02:30 PM', '04:00 PM', '05:30 PM',
+      'Other (Enter Manually)',
     ];
+    final manualTimeSlotCtrl = TextEditingController();
 
     showModalBottomSheet(
       context: context,
@@ -967,13 +969,24 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                       Expanded(
                         child: DropdownButtonFormField<String>(
                           initialValue: timeSlot,
+                          isExpanded: true,
                           decoration: const InputDecoration(labelText: 'Time Slot', prefixIcon: Icon(Icons.access_time)),
-                          items: timeSlots.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                          items: timeSlots.map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis))).toList(),
                           onChanged: (v) => setModalState(() => timeSlot = v ?? timeSlots[0]),
                         ),
                       ),
                     ],
                   ),
+                  if (timeSlot == 'Other (Enter Manually)') ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: manualTimeSlotCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Enter Time Slot Manually (e.g. 03:15 PM)',
+                        prefixIcon: Icon(Icons.edit_outlined),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1107,13 +1120,17 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                               : 'Attending Doctor')
                           : doctor;
 
+                      final effectiveTimeSlot = timeSlot == 'Other (Enter Manually)'
+                          ? (manualTimeSlotCtrl.text.trim().isNotEmpty ? manualTimeSlotCtrl.text.trim() : '10:00 AM')
+                          : timeSlot;
+
                       final apt = Appointment(
                         id: 'APT-${DateTime.now().millisecondsSinceEpoch % 100000}',
                         patientName: nameCtrl.text.trim(),
                         phone: phoneCtrl.text.trim(),
                         doctor: effectiveDoctor,
                         date: DateFormat('yyyy-MM-dd').format(date),
-                        timeSlot: timeSlot,
+                        timeSlot: effectiveTimeSlot,
                         reason: reasonCtrl.text.trim(),
                         notes: notesCtrl.text.trim(),
                         status: 'Upcoming',
@@ -1166,8 +1183,15 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
 
     final timeSlots = [
       '09:30 AM', '10:00 AM', '10:30 AM', '11:00 AM',
-      '11:30 AM', '02:00 PM', '02:30 PM', '04:00 PM', '05:30 PM'
+      '11:30 AM', '02:00 PM', '02:30 PM', '04:00 PM', '05:30 PM',
+      'Other (Enter Manually)',
     ];
+    final manualTimeSlotCtrl = TextEditingController(
+      text: timeSlots.contains(timeSlot) ? '' : timeSlot,
+    );
+    if (!timeSlots.contains(timeSlot)) {
+      timeSlot = 'Other (Enter Manually)';
+    }
 
     showDialog(
       context: context,
@@ -1196,10 +1220,21 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: timeSlots.contains(timeSlot) ? timeSlot : timeSlots[0],
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'New Time Slot', prefixIcon: Icon(Icons.access_time)),
-                  items: timeSlots.map((t) => DropdownMenuItem(value: t, child: Text(t))).toList(),
+                  items: timeSlots.map((t) => DropdownMenuItem(value: t, child: Text(t, overflow: TextOverflow.ellipsis))).toList(),
                   onChanged: (v) => setDialogState(() => timeSlot = v ?? timeSlots[0]),
                 ),
+                if (timeSlot == 'Other (Enter Manually)') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: manualTimeSlotCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Enter New Time Slot Manually (e.g. 03:15 PM)',
+                      prefixIcon: Icon(Icons.edit_outlined),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: notesCtrl,
@@ -1254,10 +1289,13 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
             ElevatedButton(
               onPressed: () async {
                 final dateStr = DateFormat('yyyy-MM-dd').format(date);
+                final effectiveTimeSlot = timeSlot == 'Other (Enter Manually)'
+                    ? (manualTimeSlotCtrl.text.trim().isNotEmpty ? manualTimeSlotCtrl.text.trim() : apt.timeSlot)
+                    : timeSlot;
                 await widget.storage.rescheduleAppointment(
                   apt.id,
                   dateStr,
-                  timeSlot,
+                  effectiveTimeSlot,
                   apt.doctor,
                   notesCtrl.text.trim(),
                 );
@@ -1268,7 +1306,7 @@ class _AppointmentsScreenState extends State<AppointmentsScreen> with SingleTick
                   phone: apt.phone,
                   doctor: apt.doctor,
                   date: dateStr,
-                  timeSlot: timeSlot,
+                  timeSlot: effectiveTimeSlot,
                   reason: apt.reason,
                   notes: notesCtrl.text.trim(),
                   status: apt.status,

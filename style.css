@@ -6516,11 +6516,43 @@ html, body {
     .doc-doctor-filter-wrap {
         width: 100%;
         min-width: 0;
+        flex-wrap: wrap;
     }
 
-    .doc-doctor-filter-wrap select {
+    .doc-doctor-filter-wrap select,
+    #docFilterDoctorCustomInput,
+    #docChargeOptionSelect,
+    #paymentFilterSelect,
+    #paymentFilterCustomInput {
         width: 100%;
         font-size: 16px;
+        box-sizing: border-box;
+    }
+
+    .quick-treatments-bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+    }
+
+    .charge-presets-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+    }
+
+    .patient-card-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    .action-btn {
+        min-height: 40px;
+    }
+
+    .mini-btn {
+        min-height: 36px;
     }
 
     .doc-date-picker-wrap {

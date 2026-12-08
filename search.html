@@ -527,8 +527,13 @@
                             <option value="UPI / Online">UPI / Online</option>
                             <option value="Card">Card</option>
                             <option value="Pending">Payment Pending</option>
+                            <option value="Other">Other / Enter Manually...</option>
                         </select>
                         <label for="createInvPaymentMode" class="active-label">Payment Mode</label>
+                    </div>
+                    <div class="input-group" id="createInvPaymentModeCustomGroup" style="display: none;">
+                        <input type="text" id="createInvPaymentModeCustom" placeholder=" ">
+                        <label for="createInvPaymentModeCustom" class="active-label">Enter Payment Mode Manually</label>
                     </div>
                     <div class="total-summary-banner" style="margin-top: 0.5rem;">
                         <span class="total-label">Total Amount</span>

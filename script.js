@@ -44,6 +44,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const opLockBadgeText = document.getElementById('opLockBadgeText');
     const registrationDateInput = document.getElementById('registrationDate');
     const genderSelect = document.getElementById('gender');
+    const genderCustomGroup = document.getElementById('genderCustomGroup');
+    const genderCustomInput = document.getElementById('genderCustom');
     const alreadyRegisteredAlert = document.getElementById('alreadyRegisteredAlert');
     const suggestedOpBadge = document.getElementById('suggestedOpBadge');
     const checkPatientBtn = document.getElementById('checkPatientBtn');
@@ -266,6 +268,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 3. Medical History & Doctor Select Handlers
+    if (genderSelect && genderCustomGroup) {
+        genderSelect.addEventListener('change', () => {
+            const isOther = genderSelect.value === 'Other';
+            genderCustomGroup.style.display = isOther ? 'flex' : 'none';
+            if (isOther && genderCustomInput) genderCustomInput.focus();
+        });
+    }
+
     if (medicalHistorySelect && medicalHistoryInput) {
         medicalHistorySelect.addEventListener('change', () => {
             const sel = medicalHistorySelect.value;
@@ -723,6 +733,9 @@ document.addEventListener('DOMContentLoaded', () => {
         data.email = data.address || data.email || '';
         data.age = (data.age || '').toString().trim();
         if (data.age) data.dob = `${data.age} yrs`;
+        if (data.gender === 'Other' && genderCustomInput && genderCustomInput.value.trim()) {
+            data.gender = genderCustomInput.value.trim();
+        }
 
         // Resolve OP Number enforcing uniqueness per customer and preserving fixed OP for existing customers
         const rawName = (data.fullName || '').trim().toLowerCase().replace(/\s+/g, ' ');

@@ -57,6 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ledgerTableBody = document.getElementById('ledgerTableBody');
     const ledgerSearchInput = document.getElementById('ledgerSearchInput');
     const paymentFilterSelect = document.getElementById('paymentFilterSelect');
+    const paymentFilterCustomInput = document.getElementById('paymentFilterCustomInput');
     const printReportBtn = document.getElementById('printReportBtn');
     const exportCsvBtn = document.getElementById('exportCsvBtn');
 
@@ -152,7 +153,17 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (refreshAccountsBtn) refreshAccountsBtn.addEventListener('click', () => loadAccountsData(true));
     if (ledgerSearchInput) ledgerSearchInput.addEventListener('input', filterAndRenderLedger);
-    if (paymentFilterSelect) paymentFilterSelect.addEventListener('change', filterAndRenderLedger);
+    if (paymentFilterSelect) {
+        paymentFilterSelect.addEventListener('change', () => {
+            if (paymentFilterCustomInput) {
+                const isCustom = paymentFilterSelect.value === 'custom';
+                paymentFilterCustomInput.style.display = isCustom ? 'inline-block' : 'none';
+                if (isCustom) paymentFilterCustomInput.focus();
+            }
+            filterAndRenderLedger();
+        });
+    }
+    if (paymentFilterCustomInput) paymentFilterCustomInput.addEventListener('input', filterAndRenderLedger);
     if (printReportBtn) printReportBtn.addEventListener('click', () => window.print());
     if (exportCsvBtn) exportCsvBtn.addEventListener('click', exportTransactionsCsv);
 
@@ -394,6 +405,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (mode === 'upi' && !tMode.includes('upi') && !tMode.includes('online')) return false;
                 if (mode === 'card' && !tMode.includes('card')) return false;
                 if (mode === 'pending' && !tMode.includes('pending')) return false;
+                if (mode === 'custom') {
+                    const customQ = (paymentFilterCustomInput ? paymentFilterCustomInput.value : '').trim().toLowerCase();
+                    if (customQ && !tMode.includes(customQ)) return false;
+                }
             }
 
             if (q) {

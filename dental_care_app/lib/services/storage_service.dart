@@ -839,9 +839,26 @@ class StorageService extends ChangeNotifier {
       }
       if (vIdx >= 0) {
         visits[vIdx] = visits[vIdx].copyWith(status: status);
-        await _persist();
-        notifyListeners();
+      } else {
+        // Legacy patient with empty visits list: record the visit status explicitly so Queue updates cleanly
+        visits.insert(
+          0,
+          VisitRecord(
+            visitId: visitId,
+            date: _patients[pIdx].registrationDate.isNotEmpty
+                ? _patients[pIdx].registrationDate
+                : DateFormat('yyyy-MM-dd').format(DateTime.now()),
+            doctor: _patients[pIdx].doctor,
+            notes: '',
+            chiefComplaint: _patients[pIdx].diseaseHistory,
+            invoiceId: invoiceId,
+            status: status,
+            amount: _patients[pIdx].totalBilled,
+          ),
+        );
       }
+      await _persist();
+      notifyListeners();
     }
 
     final res = await ApiService.updatePatientVisitStatusOnline(

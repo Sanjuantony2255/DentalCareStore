@@ -36,6 +36,7 @@ class _DoctorQueueBuildResult {
 
 class _DoctorScreenState extends State<DoctorScreen> {
   final _searchCtrl = TextEditingController();
+  final _manualDoctorFilterCtrl = TextEditingController();
   String _statusFilter = 'All'; // 'All', 'Pending', 'Invoice Generated'
   String _dateMode = 'All Dates'; // 'All Dates', 'Today', 'Yesterday', 'Custom'
   DateTime? _customDate;
@@ -45,6 +46,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
   @override
   void dispose() {
     _searchCtrl.dispose();
+    _manualDoctorFilterCtrl.dispose();
     super.dispose();
   }
 
@@ -288,6 +290,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
       final cleaned = _cleanDoctorLabel(e.visit.doctor.isNotEmpty ? e.visit.doctor : e.patient.doctor);
       if (cleaned.isNotEmpty) doctorSet.add(cleaned);
     }
+    doctorSet.add('Other (Enter Manually)');
     final doctorOptions = doctorSet.toList();
     if (!doctorOptions.contains(_selectedDoctorFilter)) {
       _selectedDoctorFilter = 'All Doctors';
@@ -304,7 +307,12 @@ class _DoctorScreenState extends State<DoctorScreen> {
 
       if (_selectedDoctorFilter != 'All Doctors') {
         final docLabel = _cleanDoctorLabel(entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor);
-        if (docLabel.toLowerCase() != _selectedDoctorFilter.toLowerCase()) return false;
+        if (_selectedDoctorFilter == 'Other (Enter Manually)') {
+          final mq = _manualDoctorFilterCtrl.text.trim().toLowerCase();
+          if (mq.isNotEmpty && !docLabel.toLowerCase().contains(mq)) return false;
+        } else if (docLabel.toLowerCase() != _selectedDoctorFilter.toLowerCase()) {
+          return false;
+        }
       }
 
       if (q.isEmpty) return true;
@@ -481,6 +489,17 @@ class _DoctorScreenState extends State<DoctorScreen> {
               if (v != null) setState(() => _selectedDoctorFilter = v);
             },
           ),
+          if (_selectedDoctorFilter == 'Other (Enter Manually)') ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _manualDoctorFilterCtrl,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Type Doctor Name Manually',
+                prefixIcon: Icon(Icons.person_search_outlined, size: 19),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -781,6 +800,8 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
   final _complaintCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
   final _otherDoctorCtrl = TextEditingController();
+  final _manualTreatmentCtrl = TextEditingController();
+  final _manualPaymentModeCtrl = TextEditingController();
   final _consultCtrl = TextEditingController(text: '0');
   final _treatmentNosCtrl = TextEditingController(text: '1');
   final _treatmentRateCtrl = TextEditingController(text: '0');
@@ -823,8 +844,13 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
           _selectedTreatments.add(trimmed);
         }
       }
-      if (_selectedTreatments.isNotEmpty && kDentalTreatments.contains(_selectedTreatments.first)) {
-        _primaryProcedure = _selectedTreatments.first;
+      if (_selectedTreatments.isNotEmpty) {
+        if (kDentalTreatments.contains(_selectedTreatments.first)) {
+          _primaryProcedure = _selectedTreatments.first;
+        } else {
+          _primaryProcedure = 'Other (Enter Manually)';
+          _manualTreatmentCtrl.text = _selectedTreatments.first;
+        }
       }
     }
 
@@ -848,6 +874,9 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
     final mode = (inv?.paymentMode.isNotEmpty == true ? inv!.paymentMode : v.paymentMode).trim();
     if (['Cash', 'UPI / Online', 'Card', 'Pending'].contains(mode)) {
       _paymentMode = mode;
+    } else if (mode.isNotEmpty) {
+      _paymentMode = 'Other (Enter Manually)';
+      _manualPaymentModeCtrl.text = mode;
     }
 
     final customs = inv?.customCharges.isNotEmpty == true ? inv!.customCharges : v.customCharges;
@@ -861,6 +890,8 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
     _complaintCtrl.dispose();
     _notesCtrl.dispose();
     _otherDoctorCtrl.dispose();
+    _manualTreatmentCtrl.dispose();
+    _manualPaymentModeCtrl.dispose();
     _consultCtrl.dispose();
     _treatmentNosCtrl.dispose();
     _treatmentRateCtrl.dispose();
@@ -889,15 +920,23 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
   String get _effectiveDoctor =>
       _selectedDoctor == 'Other (Type Manually)' ? _otherDoctorCtrl.text.trim() : _selectedDoctor;
 
+  bool _isManualTreatmentPlaceholder(String val) =>
+      val == 'Other (Enter Manually)' || val == 'OTHER / ANY OPTION' || val == 'SELECT ANY OPTION / OTHER';
+
   void _addTreatment(String treatment) {
-    if (treatment.trim().isEmpty) return;
+    final trimmed = treatment.trim();
+    if (trimmed.isEmpty) return;
     setState(() {
-      if (!_selectedTreatments.contains(treatment)) {
-        _selectedTreatments.add(treatment);
+      if (_isManualTreatmentPlaceholder(trimmed)) {
+        _primaryProcedure = trimmed;
+        return;
       }
-      _primaryProcedure ??= kDentalTreatments.contains(treatment) ? treatment : _primaryProcedure;
-      if (_parseNum(_treatmentRateCtrl) <= 0 && kTreatmentSuggestedCharges.containsKey(treatment)) {
-        _treatmentRateCtrl.text = kTreatmentSuggestedCharges[treatment]!.toStringAsFixed(0);
+      if (!_selectedTreatments.contains(trimmed)) {
+        _selectedTreatments.add(trimmed);
+      }
+      _primaryProcedure ??= kDentalTreatments.contains(trimmed) ? trimmed : 'Other (Enter Manually)';
+      if (_parseNum(_treatmentRateCtrl) <= 0 && kTreatmentSuggestedCharges.containsKey(trimmed)) {
+        _treatmentRateCtrl.text = kTreatmentSuggestedCharges[trimmed]!.toStringAsFixed(0);
       }
     });
   }
@@ -916,15 +955,32 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
             title: const Text('Select Dental Treatment'),
             content: SizedBox(
               width: 380,
-              height: 380,
+              height: 400,
               child: Column(
                 children: [
                   TextField(
                     autofocus: true,
-                    decoration: const InputDecoration(hintText: 'Search treatment...', prefixIcon: Icon(Icons.search)),
+                    decoration: const InputDecoration(
+                      hintText: 'Search or type custom treatment...',
+                      prefixIcon: Icon(Icons.search),
+                    ),
                     onChanged: (v) => setModalState(() => filter = v),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.edit_note_rounded, color: AppTheme.primaryTeal),
+                    title: Text(
+                      filter.trim().isNotEmpty
+                          ? 'Use custom: "${filter.trim()}"'
+                          : 'Enter Custom Treatment Manually...',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppTheme.primaryDark),
+                    ),
+                    onTap: () => Navigator.of(ctx).pop(
+                      filter.trim().isNotEmpty ? filter.trim() : 'Other (Enter Manually)',
+                    ),
+                  ),
+                  const Divider(height: 8),
                   Expanded(
                     child: ListView.builder(
                       itemCount: visible.length,
@@ -966,9 +1022,22 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
         ? widget.visit.visitId
         : 'VIS-${DateFormat('yyyyMMdd').format(now)}-${1000 + Random().nextInt(9000)}';
 
-    final treatmentStr = _selectedTreatments.isNotEmpty
-        ? _selectedTreatments.join(', ')
-        : (_primaryProcedure ?? _notesCtrl.text.trim());
+    final customTypedTreatment = _manualTreatmentCtrl.text.trim();
+    final combinedTreatments = <String>[
+      ..._selectedTreatments.where((t) => !_isManualTreatmentPlaceholder(t)),
+    ];
+    if (customTypedTreatment.isNotEmpty && !combinedTreatments.contains(customTypedTreatment)) {
+      combinedTreatments.add(customTypedTreatment);
+    }
+    final fallbackProcedure = (_primaryProcedure != null && !_isManualTreatmentPlaceholder(_primaryProcedure!))
+        ? _primaryProcedure!
+        : '';
+    final treatmentStr = combinedTreatments.isNotEmpty
+        ? combinedTreatments.join(', ')
+        : (fallbackProcedure.isNotEmpty ? fallbackProcedure : _notesCtrl.text.trim());
+    final effectivePaymentMode = _paymentMode == 'Other (Enter Manually)'
+        ? (_manualPaymentModeCtrl.text.trim().isNotEmpty ? _manualPaymentModeCtrl.text.trim() : 'Cash')
+        : _paymentMode;
     final customItems = _customRows
         .where((r) => r.titleCtrl.text.trim().isNotEmpty && _parseNum(r.amountCtrl) > 0)
         .map((r) => CustomChargeItem(title: r.titleCtrl.text.trim(), amount: _parseNum(r.amountCtrl)))
@@ -993,7 +1062,7 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
       totalAmount: _totalAmount,
       advancePayment: _parseNum(_advanceCtrl),
       balanceRemaining: _balanceRemaining,
-      paymentMode: _paymentMode,
+      paymentMode: effectivePaymentMode,
       notes: _notesCtrl.text.trim(),
     );
 
@@ -1053,9 +1122,14 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
     final hasAllergy = widget.patient.drugAllergies.trim().isNotEmpty &&
         widget.patient.drugAllergies.trim().toLowerCase() != 'none';
     final procedures = kDentalTreatments.toSet().toList();
+    if (!procedures.contains('Other (Enter Manually)')) {
+      procedures.insert(0, 'Other (Enter Manually)');
+    }
     if (_primaryProcedure != null && !procedures.contains(_primaryProcedure)) {
       procedures.insert(0, _primaryProcedure!);
     }
+    final showManualTreatmentField =
+        _primaryProcedure != null && _isManualTreatmentPlaceholder(_primaryProcedure!);
 
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
@@ -1207,13 +1281,35 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                   if (val == null) return;
                   setState(() {
                     _primaryProcedure = val;
-                    if (!_selectedTreatments.contains(val)) _selectedTreatments.add(val);
-                    if (kTreatmentSuggestedCharges.containsKey(val)) {
-                      _treatmentRateCtrl.text = kTreatmentSuggestedCharges[val]!.toStringAsFixed(0);
+                    if (!_isManualTreatmentPlaceholder(val)) {
+                      if (!_selectedTreatments.contains(val)) _selectedTreatments.add(val);
+                      if (kTreatmentSuggestedCharges.containsKey(val)) {
+                        _treatmentRateCtrl.text = kTreatmentSuggestedCharges[val]!.toStringAsFixed(0);
+                      }
                     }
                   });
                 },
               ),
+              if (showManualTreatmentField) ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _manualTreatmentCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Enter Treatment / Procedure Manually',
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.add_circle, color: AppTheme.primaryTeal),
+                      tooltip: 'Add to treatments list',
+                      onPressed: () {
+                        final txt = _manualTreatmentCtrl.text.trim();
+                        if (txt.isNotEmpty) {
+                          _addTreatment(txt);
+                          _manualTreatmentCtrl.clear();
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -1332,9 +1428,10 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _paymentMode,
+                      isExpanded: true,
                       decoration: const InputDecoration(labelText: 'Payment Mode'),
-                      items: ['Cash', 'UPI / Online', 'Card', 'Pending']
-                          .map((m) => DropdownMenuItem(value: m, child: Text(m)))
+                      items: ['Cash', 'UPI / Online', 'Card', 'Pending', 'Other (Enter Manually)']
+                          .map((m) => DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis)))
                           .toList(),
                       onChanged: (v) {
                         if (v != null) setState(() => _paymentMode = v);
@@ -1343,6 +1440,13 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                   ),
                 ],
               ),
+              if (_paymentMode == 'Other (Enter Manually)') ...[
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: _manualPaymentModeCtrl,
+                  decoration: const InputDecoration(labelText: 'Enter Payment Mode Manually'),
+                ),
+              ],
               const SizedBox(height: 10),
               TextFormField(
                 controller: _notesCtrl,

@@ -869,6 +869,131 @@ void main() {
       expect(divya.visits.first.status, 'Completed');
     });
 
+    testWidgets('DoctorScreen removes only the clicked legacy/empty-visit patient on separate Completed tap', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-LEG-1',
+          opNumber: 'OP-701',
+          name: 'Lakshmi Menon',
+          phone: '9847333333',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: '2026-12-08',
+          totalVisits: 1,
+          visits: [],
+        ));
+        await storage.savePatient(Patient(
+          id: 'PAT-LEG-2',
+          opNumber: 'OP-702',
+          name: 'Suresh Kumar',
+          phone: '9847444444',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: '2026-12-08',
+          totalVisits: 1,
+          visits: [],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      // Each patient has a separate Completed button; tapping the first removes only that patient
+      expect(find.text('Completed'), findsWidgets);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Completed').first);
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('Suresh Kumar'), findsNothing);
+      expect(find.text('Lakshmi Menon'), findsOneWidget);
+      expect(storage.patients.length, 2);
+    });
+
+    testWidgets('DoctorScreen supports manual treatment entry via Other (Enter Manually) in Primary Procedure dropdown', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-MAN-1',
+          opNumber: 'OP-705',
+          name: 'Anitha Paul',
+          phone: '9847555555',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: '2026-12-08',
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-MAN-1',
+              date: '2026-12-08',
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'Intake',
+              chiefComplaint: 'Custom crown adjustment',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View').first);
+      await tester.pumpAndSettle();
+
+      // Select 'Other (Enter Manually)' in Primary Procedure dropdown
+      final procDropdown = find.widgetWithText(DropdownButtonFormField<String>, 'Primary Procedure (for Rate & Quantity)');
+      await tester.ensureVisible(procDropdown);
+      await tester.tap(procDropdown);
+      await tester.pumpAndSettle();
+      final otherOpt = find.text('Other (Enter Manually)').last;
+      await tester.ensureVisible(otherOpt);
+      await tester.tap(otherOpt);
+      await tester.pumpAndSettle();
+
+      final manualField = find.widgetWithText(TextFormField, 'Enter Treatment / Procedure Manually');
+      expect(manualField, findsOneWidget);
+      await tester.enterText(manualField, 'CUSTOM ZIRCONIA BRIDGE');
+      await tester.enterText(find.widgetWithText(TextFormField, '🦷 Treatment Rate (₹)'), '4500');
+      await tester.pump();
+
+      final genBtn = find.text('Generate Invoice');
+      await tester.ensureVisible(genBtn);
+      await tester.runAsync(() async {
+        await tester.tap(genBtn);
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      expect(storage.invoices.isNotEmpty, true);
+      expect(storage.invoices.first.treatment, 'CUSTOM ZIRCONIA BRIDGE');
+      // Still stays in DoctorScreen until Completed button is explicitly clicked
+      final closeBtn = find.descendant(
+        of: find.byType(InvoiceReceiptDialog),
+        matching: find.text('Close'),
+      );
+      await tester.ensureVisible(closeBtn);
+      await tester.tap(closeBtn);
+      await tester.pumpAndSettle();
+      expect(storage.patients.first.visits.first.status, 'Invoice Generated');
+      expect(find.text('Anitha Paul'), findsOneWidget);
+    });
+
     testWidgets('PatientsScreen hides billed amount on patient card and shows correct invoice per patient', (WidgetTester tester) async {
       final storage = StorageService();
       await tester.runAsync(() async {

@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const docDatePickerInput = document.getElementById('docDatePickerInput');
     const docClearDateBtn = document.getElementById('docClearDateBtn');
     const docFilterDoctorSelect = document.getElementById('docFilterDoctorSelect');
+    const docFilterDoctorCustomInput = document.getElementById('docFilterDoctorCustomInput');
     const docActiveRoleText = document.getElementById('docActiveRoleText');
     const docQuickAllDoctorsBtn = document.getElementById('docQuickAllDoctorsBtn');
     const docQuickJeswinBtn = document.getElementById('docQuickJeswinBtn');
@@ -53,12 +54,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const docTreatmentInput = document.getElementById('docTreatmentInput');
     const docTreatmentDropdown = document.getElementById('docTreatmentDropdown');
     const docChargeOptionSelect = document.getElementById('docChargeOptionSelect');
+    const docCustomTreatmentGroup = document.getElementById('docCustomTreatmentGroup');
+    const docCustomTreatmentInput = document.getElementById('docCustomTreatmentInput');
     const docConsultationCharge = document.getElementById('docConsultationCharge');
     const docTreatmentCharge = document.getElementById('docTreatmentCharge');
     const docTreatmentNos = document.getElementById('docTreatmentNos');
     const docXrayCharge = document.getElementById('docXrayCharge');
     const docPharmacyCharge = document.getElementById('docPharmacyCharge');
     const docPaymentMode = document.getElementById('docPaymentMode');
+    const docPaymentModeCustomGroup = document.getElementById('docPaymentModeCustomGroup');
+    const docPaymentModeCustom = document.getElementById('docPaymentModeCustom');
     const docAddCustomChargeBtn = document.getElementById('docAddCustomChargeBtn');
     const docCustomChargesList = document.getElementById('docCustomChargesList');
     const docAdvancePayment = document.getElementById('docAdvancePayment');
@@ -114,6 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (docChargeOptionSelect && Array.isArray(C.CLINIC_TREATMENTS)) {
         const uniqueTreats = Array.from(new Set(C.CLINIC_TREATMENTS));
         docChargeOptionSelect.innerHTML = '<option value="">-- Select Treatment Name --</option>' +
+            '<option value="__MANUAL__">✏️ Other / Enter Treatment Manually...</option>' +
             uniqueTreats.map(t => `<option value="${C.escapeHtml(t)}">${C.escapeHtml(t)}</option>`).join('');
     }
 
@@ -201,12 +207,18 @@ document.addEventListener('DOMContentLoaded', () => {
         items.forEach(it => addDoc(it.visit.doctorConsulted || it.patient.doctorConsulted));
 
         docFilterDoctorSelect.innerHTML = '<option value="all">All Doctors (Show Everyone)</option>' +
-            docs.map(d => `<option value="${C.escapeHtml(d)}">${C.escapeHtml(d)}</option>`).join('');
-        if (previousVal !== 'all' && docs.some(d => d === previousVal)) {
+            docs.map(d => `<option value="${C.escapeHtml(d)}">${C.escapeHtml(d)}</option>`).join('') +
+            '<option value="__MANUAL__">✏️ Type Doctor Name Manually...</option>';
+        if (previousVal === '__MANUAL__') {
+            docFilterDoctorSelect.value = '__MANUAL__';
+            if (docFilterDoctorCustomInput) docFilterDoctorCustomInput.style.display = 'inline-block';
+        } else if (previousVal !== 'all' && docs.some(d => d === previousVal)) {
             docFilterDoctorSelect.value = previousVal;
+            if (docFilterDoctorCustomInput) docFilterDoctorCustomInput.style.display = 'none';
         } else {
             activeDoctorFilter = 'all';
             docFilterDoctorSelect.value = 'all';
+            if (docFilterDoctorCustomInput) docFilterDoctorCustomInput.style.display = 'none';
         }
     }
 
@@ -290,7 +302,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
             if (activeDoctorFilter !== 'all') {
                 const entryDoc = C.cleanDoctor(item.visit.doctorConsulted || item.patient.doctorConsulted).toLowerCase();
-                if (entryDoc !== activeDoctorFilter.toLowerCase()) return false;
+                if (activeDoctorFilter === '__MANUAL__') {
+                    const manualDocQ = (docFilterDoctorCustomInput?.value || '').trim().toLowerCase();
+                    if (manualDocQ && !entryDoc.includes(manualDocQ)) return false;
+                } else if (entryDoc !== activeDoctorFilter.toLowerCase()) {
+                    return false;
+                }
             }
 
             if (!q) return true;
@@ -543,7 +560,14 @@ document.addEventListener('DOMContentLoaded', () => {
     [docConsultationCharge, docTreatmentCharge, docXrayCharge, docPharmacyCharge, docAdvancePayment].forEach(el => {
         if (el) el.addEventListener('input', calculateDocTotal);
     });
-    if (docPaymentMode) docPaymentMode.addEventListener('change', calculateDocTotal);
+    if (docPaymentMode) {
+        docPaymentMode.addEventListener('change', () => {
+            const isManualMode = docPaymentMode.value === 'Other';
+            if (docPaymentModeCustomGroup) docPaymentModeCustomGroup.style.display = isManualMode ? 'flex' : 'none';
+            if (isManualMode && docPaymentModeCustom) docPaymentModeCustom.focus();
+            calculateDocTotal();
+        });
+    }
     if (docTreatmentNos) {
         docTreatmentNos.addEventListener('input', () => {
             if (docTreatmentNos.value !== '' && parseInt(docTreatmentNos.value, 10) < 1) {
@@ -555,10 +579,26 @@ document.addEventListener('DOMContentLoaded', () => {
     if (docAddCustomChargeBtn) docAddCustomChargeBtn.addEventListener('click', () => addCustomChargeRow('', ''));
 
     // Treatment Picker & Chips in Modal
+    function isManualTreatmentOption(val) {
+        return val === '__MANUAL__' || val === 'OTHER / ANY OPTION' || val === 'SELECT ANY OPTION / OTHER';
+    }
+
     function setDocTreatmentValue(val) {
         if (!val) return;
+        if (isManualTreatmentOption(val)) {
+            if (docCustomTreatmentGroup) docCustomTreatmentGroup.style.display = 'flex';
+            if (docChargeOptionSelect) docChargeOptionSelect.value = val === '__MANUAL__' ? '__MANUAL__' : val;
+            if (docCustomTreatmentInput) {
+                if (val === '__MANUAL__') docCustomTreatmentInput.value = '';
+                docCustomTreatmentInput.focus();
+            }
+            if (docTreatmentInput && val === '__MANUAL__') docTreatmentInput.value = '';
+            if (docTreatmentDropdown) docTreatmentDropdown.style.display = 'none';
+            return;
+        }
+        if (docCustomTreatmentGroup) docCustomTreatmentGroup.style.display = 'none';
         if (docTreatmentInput) docTreatmentInput.value = val;
-        if (docChargeOptionSelect) docChargeOptionSelect.value = val;
+        if (docChargeOptionSelect) docChargeOptionSelect.value = C.CLINIC_TREATMENTS.includes(val) ? val : '__MANUAL__';
         const suggested = C.TREATMENT_SUGGESTED_FEES[val];
         if (suggested !== undefined && docTreatmentCharge) {
             docTreatmentCharge.value = suggested;
@@ -570,6 +610,12 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
         if (docTreatmentDropdown) docTreatmentDropdown.style.display = 'none';
+    }
+
+    if (docCustomTreatmentInput) {
+        docCustomTreatmentInput.addEventListener('input', () => {
+            if (docTreatmentInput) docTreatmentInput.value = docCustomTreatmentInput.value;
+        });
     }
 
     if (docQuickTreatments) {
@@ -710,7 +756,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (docChiefComplaintInput) docChiefComplaintInput.value = v.chiefComplaint || v.diseaseHistory || '';
         const existingTreat = (status === 'Pending' && !v.treatment) ? '' : (v.treatment || '');
         if (docTreatmentInput) docTreatmentInput.value = existingTreat;
-        if (docChargeOptionSelect) docChargeOptionSelect.value = C.CLINIC_TREATMENTS.includes(existingTreat) ? existingTreat : '';
+        const isKnownTreat = C.CLINIC_TREATMENTS.includes(existingTreat);
+        if (docChargeOptionSelect) {
+            docChargeOptionSelect.value = existingTreat ? (isKnownTreat ? existingTreat : '__MANUAL__') : '';
+        }
+        if (docCustomTreatmentGroup && docCustomTreatmentInput) {
+            const showManualTreat = Boolean(existingTreat && !isKnownTreat);
+            docCustomTreatmentGroup.style.display = showManualTreat ? 'flex' : 'none';
+            docCustomTreatmentInput.value = showManualTreat ? existingTreat : '';
+        }
         if (docQuickTreatments) {
             docQuickTreatments.querySelectorAll('.treatment-chip').forEach(c => {
                 c.classList.toggle('active', c.getAttribute('data-treatment') === existingTreat);
@@ -723,7 +777,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (docTreatmentNos) docTreatmentNos.value = v.treatmentNos || 1;
         if (docXrayCharge) docXrayCharge.value = C.parseNum(v.xrayCharge) > 0 ? C.parseNum(v.xrayCharge) : '';
         if (docPharmacyCharge) docPharmacyCharge.value = C.parseNum(v.pharmacyCharge) > 0 ? C.parseNum(v.pharmacyCharge) : '';
-        if (docPaymentMode) docPaymentMode.value = v.paymentMode || 'UPI / Online';
+        const rawMode = (v.paymentMode || 'UPI / Online').trim();
+        const standardModes = ['Cash', 'UPI / Online', 'Card', 'Pending'];
+        if (docPaymentMode) {
+            if (standardModes.includes(rawMode)) {
+                docPaymentMode.value = rawMode;
+                if (docPaymentModeCustomGroup) docPaymentModeCustomGroup.style.display = 'none';
+                if (docPaymentModeCustom) docPaymentModeCustom.value = '';
+            } else {
+                docPaymentMode.value = 'Other';
+                if (docPaymentModeCustomGroup) docPaymentModeCustomGroup.style.display = 'flex';
+                if (docPaymentModeCustom) docPaymentModeCustom.value = rawMode;
+            }
+        }
         if (docAdvancePayment) docAdvancePayment.value = C.parseNum(v.advancePayment) > 0 ? C.parseNum(v.advancePayment) : '';
         if (docBillingNotes) docBillingNotes.value = v.notes || '';
 
@@ -762,11 +828,16 @@ document.addEventListener('DOMContentLoaded', () => {
             const v = activeEntry.visit;
 
             const { total, advAmt, balAmt } = calculateDocTotal();
-            const treatName = (docTreatmentInput?.value || '').trim();
+            const customTreatTyped = (docCustomTreatmentInput?.value || '').trim();
+            const rawTreat = (docTreatmentInput?.value || '').trim();
+            const treatName = (rawTreat && !isManualTreatmentOption(rawTreat)) ? rawTreat : customTreatTyped;
             const complaint = (docChiefComplaintInput?.value || '').trim();
             const docName = (docDoctorSelect?.value === 'Other'
                 ? (docDoctorCustomInput?.value || '').trim()
                 : docDoctorSelect?.value) || 'Dr. Jeswin Jose BDS';
+            const paymentModeVal = (docPaymentMode?.value === 'Other'
+                ? (docPaymentModeCustom?.value || '').trim()
+                : docPaymentMode?.value) || 'Cash';
 
             if (!treatName && total <= 0) {
                 showToast('Enter Treatment or Charges', 'Please select a treatment or enter charges before generating the invoice.', 'error');
@@ -823,22 +894,36 @@ document.addEventListener('DOMContentLoaded', () => {
                     totalAmount: total,
                     advancePayment: advAmt,
                     balanceRemaining: balAmt,
-                    paymentMode: docPaymentMode?.value || 'Cash',
+                    paymentMode: paymentModeVal,
                     notes: (docBillingNotes?.value || '').trim()
                 });
 
                 const snap = C.getCachedSnapshot();
                 allPatientsList = snap.patients || allPatientsList;
                 queueItems = buildQueueItems(allPatientsList);
+                populateDoctorFilterDropdown(queueItems);
                 updateCounters(queueItems);
                 renderQueueList();
 
-                // Update activeEntry reference to refreshed visit
+                // Update activeEntry reference so Mark as Completed inside Invoice Modal targets this exact visit
                 const updatedItem = queueItems.find(it =>
                     (res.visitId && it.visit.visitId === res.visitId) ||
                     (res.invoice && C.cleanInvKey(it.visit.invoiceNo) === C.cleanInvKey(res.invoice.invoiceNo))
                 );
-                if (updatedItem) activeEntry = updatedItem;
+                if (updatedItem) {
+                    activeEntry = updatedItem;
+                } else if (activeEntry) {
+                    activeEntry = {
+                        ...activeEntry,
+                        status: nextStatus,
+                        visit: {
+                            ...activeEntry.visit,
+                            visitId: res.visitId || activeEntry.visit.visitId || '',
+                            invoiceNo: (res.invoice && res.invoice.invoiceNo) || invNo,
+                            visitStatus: nextStatus
+                        }
+                    };
+                }
 
                 closeDoctorViewModal();
                 openInvoiceModal(res.invoice);
@@ -1028,8 +1113,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (docFilterDoctorSelect) {
         docFilterDoctorSelect.addEventListener('change', () => {
             activeDoctorFilter = docFilterDoctorSelect.value || 'all';
+            if (docFilterDoctorCustomInput) {
+                const isManual = activeDoctorFilter === '__MANUAL__';
+                docFilterDoctorCustomInput.style.display = isManual ? 'inline-block' : 'none';
+                if (isManual) docFilterDoctorCustomInput.focus();
+            }
             renderQueueList();
         });
+    }
+
+    if (docFilterDoctorCustomInput) {
+        docFilterDoctorCustomInput.addEventListener('input', () => renderQueueList());
     }
 
     if (docQuickAllDoctorsBtn) {

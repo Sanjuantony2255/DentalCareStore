@@ -1412,6 +1412,27 @@
             const baseInvoices = invoicesCloudOk ? [...cloudInvoices, ...pendingInvoices] : [...localInvoices];
             const merged = enrichPatientsAndInvoices(basePatients, baseInvoices);
 
+            // Preserve any pending status overrides (e.g. 'Completed') not yet reflected in cloud
+            const pendingStatusUpdates = Array.isArray(pendingList)
+                ? pendingList.filter(p => p && p.action === 'updatePatientVisitStatus')
+                : [];
+            pendingStatusUpdates.forEach(su => {
+                const pIdx = merged.patients.findIndex(p => samePatientIdentity(p, su));
+                if (pIdx >= 0) {
+                    const pat = merged.patients[pIdx];
+                    const visits = Array.isArray(pat.visits) ? [...pat.visits] : [];
+                    const targetInvKey = cleanInvKey(su.invoiceNo || '');
+                    let vIdx = -1;
+                    if (su.visitId) vIdx = visits.findIndex(v => v.visitId === su.visitId);
+                    if (vIdx < 0 && targetInvKey) vIdx = visits.findIndex(v => cleanInvKey(v.invoiceNo) === targetInvKey);
+                    if (vIdx < 0 && visits.length > 0) vIdx = 0;
+                    if (vIdx >= 0) {
+                        visits[vIdx] = { ...visits[vIdx], visitStatus: su.visitStatus || 'Completed' };
+                        pat.visits = visits;
+                    }
+                }
+            });
+
             let mergedAppointments;
             if (appointmentsCloudOk) {
                 const aptMap = new Map();
@@ -1947,10 +1968,23 @@ Thank you for choosing Manjaly Dental Care!
             if (vIdx < 0 && visits.length > 0) vIdx = 0;
             if (vIdx >= 0) {
                 visits[vIdx] = { ...visits[vIdx], visitStatus };
-                pat.visits = visits;
-                patients[idx] = pat;
-                writeJsonStorage(STORAGE_KEYS.patients, patients.slice(0, 300));
+            } else {
+                visits.unshift({
+                    visitId,
+                    timestamp: pat.latestVisit || '',
+                    date: normalizeYmd(pat.latestVisit) || localDateYmd(),
+                    doctorConsulted: pat.doctorConsulted || '',
+                    chiefComplaint: pat.chiefComplaint || pat.diseaseHistory || '',
+                    diseaseHistory: pat.diseaseHistory || '',
+                    treatment: '',
+                    invoiceNo,
+                    totalAmount: parseNum(pat.totalBilled),
+                    visitStatus
+                });
             }
+            pat.visits = visits;
+            patients[idx] = pat;
+            writeJsonStorage(STORAGE_KEYS.patients, patients.slice(0, 300));
         }
 
         const payload = {

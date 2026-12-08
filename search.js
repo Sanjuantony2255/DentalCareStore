@@ -77,6 +77,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const addCreateInvCustomBtn = document.getElementById('addCreateInvCustomBtn');
     const createInvCustomChargesList = document.getElementById('createInvCustomChargesList');
     const createInvPaymentMode = document.getElementById('createInvPaymentMode');
+    const createInvPaymentModeCustomGroup = document.getElementById('createInvPaymentModeCustomGroup');
+    const createInvPaymentModeCustom = document.getElementById('createInvPaymentModeCustom');
     const createInvDisplayTotal = document.getElementById('createInvDisplayTotal');
     const submitCreateInvBtn = document.getElementById('submitCreateInvBtn');
     const createInvLoader = document.getElementById('createInvLoader');
@@ -1188,7 +1190,17 @@ document.addEventListener('DOMContentLoaded', () => {
             createInvPharmacy.value = (C.parseNum(src.pharmacyCharge) > 0) ? C.parseNum(src.pharmacyCharge) : '';
         }
         if (createInvPaymentMode) {
-            createInvPaymentMode.value = src.paymentMode || 'Cash';
+            const rawMode = (src.paymentMode || 'Cash').trim();
+            const std = ['Cash', 'UPI / Online', 'Card', 'Pending'];
+            if (std.includes(rawMode)) {
+                createInvPaymentMode.value = rawMode;
+                if (createInvPaymentModeCustomGroup) createInvPaymentModeCustomGroup.style.display = 'none';
+                if (createInvPaymentModeCustom) createInvPaymentModeCustom.value = '';
+            } else {
+                createInvPaymentMode.value = 'Other';
+                if (createInvPaymentModeCustomGroup) createInvPaymentModeCustomGroup.style.display = 'flex';
+                if (createInvPaymentModeCustom) createInvPaymentModeCustom.value = rawMode;
+            }
         }
 
         if (createInvCustomChargesList) {
@@ -1226,6 +1238,13 @@ document.addEventListener('DOMContentLoaded', () => {
     [createInvTreatmentCharge, createInvConsultation, createInvXray, createInvPharmacy].forEach(el => {
         if (el) el.addEventListener('input', calculateCreateInvTotal);
     });
+    if (createInvPaymentMode && createInvPaymentModeCustomGroup) {
+        createInvPaymentMode.addEventListener('change', () => {
+            const isManual = createInvPaymentMode.value === 'Other';
+            createInvPaymentModeCustomGroup.style.display = isManual ? 'flex' : 'none';
+            if (isManual && createInvPaymentModeCustom) createInvPaymentModeCustom.focus();
+        });
+    }
 
     createInvoiceForm.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -1242,7 +1261,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const customCharges = getCreateInvCustomChargesData();
         const customSum = customCharges.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0);
         const total = treatmentCharge + consultation + xray + pharmacy + customSum;
-        const paymentMode = createInvPaymentMode ? createInvPaymentMode.value : 'Cash';
+        const paymentMode = (createInvPaymentMode?.value === 'Other'
+            ? (createInvPaymentModeCustom?.value || '').trim()
+            : createInvPaymentMode?.value) || 'Cash';
 
         submitCreateInvBtn.disabled = true;
         createInvLoader.style.display = 'block';

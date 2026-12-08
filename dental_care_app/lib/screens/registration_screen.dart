@@ -72,9 +72,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   }
 
   String _gender = 'Male';
+  final _manualGenderController = TextEditingController();
   String _doctor = kClinicDoctors[0];
   final _manualDoctorController = TextEditingController();
   String _medicalHistory = 'No Significant Medical History';
+  final _manualMedicalHistoryController = TextEditingController();
 
   final List<String> _medicalHistoryOptions = [
     'No Significant Medical History',
@@ -84,6 +86,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     'Asthma',
     'Bleeding Disorders',
     'Pregnant / Lactating',
+    'Other Condition (Enter Manually)',
   ];
 
   @override
@@ -98,7 +101,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     _addressController.dispose();
     _chiefComplaintController.dispose();
     _drugAllergiesController.dispose();
+    _manualGenderController.dispose();
     _manualDoctorController.dispose();
+    _manualMedicalHistoryController.dispose();
     super.dispose();
   }
 
@@ -632,6 +637,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       amount: 0.0,
     );
 
+    final effectiveGender = _gender == 'Other' && _manualGenderController.text.trim().isNotEmpty
+        ? _manualGenderController.text.trim()
+        : _gender;
+    final effectiveMedHistory = _medicalHistory == 'No Significant Medical History'
+        ? ''
+        : (_medicalHistory == 'Other Condition (Enter Manually)'
+            ? _manualMedicalHistoryController.text.trim()
+            : _medicalHistory);
+
     final patient = Patient(
       id: patientId,
       opNumber: opNumber,
@@ -639,10 +653,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       phone: _phoneController.text.trim(),
       email: _emailController.text.trim(),
       age: int.tryParse(_ageController.text.trim()) ?? 0,
-      gender: _gender,
+      gender: effectiveGender,
       address: _addressController.text.trim(),
       doctor: effectiveDoctor,
-      medicalHistory: _medicalHistory == 'No Significant Medical History' ? '' : _medicalHistory,
+      medicalHistory: effectiveMedHistory,
       drugAllergies: _drugAllergiesController.text.trim(),
       diseaseHistory: complaintVal,
       registrationDate: selectedDateStr,
@@ -1148,20 +1162,31 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           Expanded(
                             child: DropdownButtonFormField<String>(
                               initialValue: _gender,
+                              isExpanded: true,
                               decoration: const InputDecoration(
                                 labelText: 'Gender',
                                 prefixIcon: Icon(Icons.wc_outlined, size: 20),
                               ),
                               items: const [
-                                DropdownMenuItem(value: 'Male', child: Text('Male')),
-                                DropdownMenuItem(value: 'Female', child: Text('Female')),
-                                DropdownMenuItem(value: 'Other', child: Text('Other')),
+                                DropdownMenuItem(value: 'Male', child: Text('Male', overflow: TextOverflow.ellipsis)),
+                                DropdownMenuItem(value: 'Female', child: Text('Female', overflow: TextOverflow.ellipsis)),
+                                DropdownMenuItem(value: 'Other', child: Text('Other (Enter Manually)', overflow: TextOverflow.ellipsis)),
                               ],
                               onChanged: (v) => setState(() => _gender = v ?? 'Male'),
                             ),
                           ),
                         ],
                       ),
+                      if (_gender == 'Other') ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _manualGenderController,
+                          decoration: const InputDecoration(
+                            labelText: 'Specify Gender Manually (Optional)',
+                            prefixIcon: Icon(Icons.wc_outlined, size: 20),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       if (!_isRevisit)
                         Container(
@@ -1305,13 +1330,24 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
                         initialValue: _medicalHistory,
+                        isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Systemic Medical Condition',
                           prefixIcon: Icon(Icons.favorite_border, size: 20),
                         ),
-                        items: _medicalHistoryOptions.map((m) => DropdownMenuItem(value: m, child: Text(m))).toList(),
+                        items: _medicalHistoryOptions.map((m) => DropdownMenuItem(value: m, child: Text(m, overflow: TextOverflow.ellipsis))).toList(),
                         onChanged: (v) => setState(() => _medicalHistory = v ?? 'No Significant Medical History'),
                       ),
+                      if (_medicalHistory == 'Other Condition (Enter Manually)') ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _manualMedicalHistoryController,
+                          decoration: const InputDecoration(
+                            labelText: 'Type Medical Condition Manually',
+                            prefixIcon: Icon(Icons.edit_note_outlined, size: 20),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       TextFormField(
                         controller: _drugAllergiesController,
