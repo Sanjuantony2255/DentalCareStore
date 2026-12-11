@@ -133,7 +133,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (raw === 'pending') return 'Pending';
         const hasInv = Boolean(visit.invoiceNo && !String(visit.invoiceNo).toLowerCase().includes('sheet'));
         const tot = C.parseNum(visit.totalAmount);
-        if (!hasInv && tot <= 0 && visit.visitId) return 'Pending';
+        const treat = String(visit.treatment || '').trim();
+        if (tot <= 0 && (!hasInv || !treat)) return 'Pending';
         return 'Completed';
     }
 

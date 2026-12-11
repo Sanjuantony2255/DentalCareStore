@@ -2350,7 +2350,7 @@ function handleSearchPatient(ss, params) {
         var rowVisitId = colVisitId >= 0 ? getRowVal(row, colVisitId) : '';
         var rowVisitStatus = colVisitStatus >= 0 ? getRowVal(row, colVisitStatus) : '';
         if (!rowVisitStatus) {
-          rowVisitStatus = (!invNoVal && numTot <= 0 && rowVisitId) ? 'Pending' : 'Completed';
+          rowVisitStatus = (numTot <= 0 && (!invNoVal || !tDesc)) ? 'Pending' : 'Completed';
         }
 
         visits.push({
@@ -2838,7 +2838,7 @@ function handleGetPatients(ss) {
         var pInvNo = getRowVal(row, colInvoice);
         var pVisitStatus = colVisitStatus >= 0 ? getRowVal(row, colVisitStatus) : '';
         if (!pVisitStatus) {
-          pVisitStatus = (!pInvNo && tot <= 0 && pVisitId) ? 'Pending' : 'Completed';
+          pVisitStatus = (tot <= 0 && (!pInvNo || !tDesc)) ? 'Pending' : 'Completed';
         }
         var pAllergies = colAllergies >= 0 ? getRowVal(row, colAllergies) : '';
         var pChief = colChief >= 0 ? getRowVal(row, colChief) : '';

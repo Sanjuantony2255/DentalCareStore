@@ -780,9 +780,10 @@ class ApiService {
                   final vInvNo = v['invoiceId']?.toString() ?? v['invoiceNo']?.toString() ?? '';
                   final vTot = (v['amount'] as num?)?.toDouble() ?? (v['totalAmount'] as num?)?.toDouble() ?? 0.0;
                   final rawVStatus = (v['visitStatus'] ?? v['status'] ?? '').toString().trim();
+                  final hasValidVInv = !isPlaceholderInvoiceId(vInvNo);
                   final vStatusStr = rawVStatus.isNotEmpty
                       ? rawVStatus
-                      : ((vInvNo.isEmpty && vTot <= 0 && vIdStr.isNotEmpty) ? 'Pending' : 'Completed');
+                      : ((vTot <= 0 && (!hasValidVInv || vTreatDesc.trim().isEmpty)) ? 'Pending' : 'Completed');
                   final vConsult = (v['consultationCharge'] as num?)?.toDouble() ?? double.tryParse(v['consultationCharge']?.toString() ?? '') ?? 0.0;
                   final vXray = (v['xrayCharge'] as num?)?.toDouble() ?? double.tryParse(v['xrayCharge']?.toString() ?? '') ?? 0.0;
                   final vPharm = (v['pharmacyCharge'] as num?)?.toDouble() ?? double.tryParse(v['pharmacyCharge']?.toString() ?? '') ?? 0.0;
@@ -1070,9 +1071,10 @@ class ApiService {
               final rawInv = _safeCell(r, colInv);
               final rawVisitId = colVisitId >= 0 ? _safeCell(r, colVisitId) : '';
               final rawVisitStatus = colVisitStatus >= 0 ? _safeCell(r, colVisitStatus) : '';
+              final hasValidCsvInv = !isPlaceholderInvoiceId(rawInv);
               final visitStatus = rawVisitStatus.isNotEmpty
                   ? rawVisitStatus
-                  : ((rawInv.isEmpty && totalAmt <= 0 && rawVisitId.isNotEmpty) ? 'Pending' : 'Completed');
+                  : ((totalAmt <= 0 && (!hasValidCsvInv || treatVal.trim().isEmpty)) ? 'Pending' : 'Completed');
               final invNo = rawInv.isNotEmpty ? rawInv : (visitStatus == 'Pending' ? '' : 'INV-SHEET');
               final advAmt = colAdvance >= 0 ? (double.tryParse(_safeCell(r, colAdvance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
               final balAmt = colBalance >= 0 ? (double.tryParse(_safeCell(r, colBalance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;

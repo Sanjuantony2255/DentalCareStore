@@ -1153,5 +1153,81 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Neha Thomas'), findsNothing);
     });
+
+    testWidgets('DoctorScreen keeps same-day revisit card Pending after earlier visit was Completed or Removed', (WidgetTester tester) async {
+      final storage = StorageService();
+      const today = '2026-12-11';
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        final pat = Patient(
+          id: 'PAT-REV-1',
+          opNumber: 'OP-960',
+          name: 'Sanju Test',
+          phone: '8921399907',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: today,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-REV-1',
+              date: today,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'First visit',
+              chiefComplaint: 'Checkup',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        );
+        await storage.savePatient(pat);
+        await storage.updatePatientVisitStatus(
+          patient: pat,
+          visitId: 'VIS-REV-1',
+          visitDate: today,
+          status: 'Removed',
+        );
+
+        // Now register a same-day revisit for the same patient
+        await storage.savePatient(Patient(
+          id: 'PAT-REV-1',
+          opNumber: 'OP-960',
+          name: 'Sanju Test',
+          phone: '8921399907',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: today,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-REV-2',
+              date: today,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'Same-day revisit',
+              chiefComplaint: 'Follow up pain',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      // Revisit VIS-REV-2 must remain Pending and visible on DoctorScreen, while VIS-REV-1 stays Removed
+      expect(find.text('Sanju Test'), findsOneWidget);
+      expect(find.text('Pending: 1'), findsOneWidget);
+      final savedPat = storage.patients.firstWhere((p) => p.opNumber == 'OP-960');
+      expect(savedPat.visits.firstWhere((v) => v.visitId == 'VIS-REV-2').status, 'Pending');
+      expect(savedPat.visits.firstWhere((v) => v.visitId == 'VIS-REV-1').status, 'Removed');
+    });
   });
 }

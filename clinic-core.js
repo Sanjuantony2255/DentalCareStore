@@ -16,7 +16,8 @@
         invoices: 'dental_cached_invoices',
         appointments: 'dental_cached_appointments',
         pendingSync: 'dental_pending_sync',
-        visitStatusOverrides: 'dental_visit_status_overrides'
+        visitStatusOverrides: 'dental_visit_status_overrides',
+        pendingIntakes: 'dental_pending_intake_visits'
     };
 
     const CLINIC_TREATMENTS = [
@@ -536,6 +537,14 @@
             if (!pat.opNumber && norm.opNumber) pat.opNumber = norm.opNumber;
             patients[pIdx] = pat;
             writeJsonStorage(STORAGE_KEYS.patients, patients.slice(0, 300));
+            removePendingIntakeVisit({
+                visitId: norm.visitId || (pvIdx >= 0 ? pat.visits[pvIdx].visitId : ''),
+                invoiceNo: norm.invoiceNo,
+                opNumber: pat.opNumber || norm.opNumber,
+                phone: pat.phone || norm.phone,
+                fullName: pat.fullName || norm.fullName,
+                visitDate: norm.date
+            });
         }
 
         return norm;
@@ -630,6 +639,20 @@
         }
 
         writeJsonStorage(STORAGE_KEYS.patients, patients.slice(0, 300));
+        if (resolvedStatus.toLowerCase() === 'pending') {
+            savePendingIntakeVisit(visitEntry);
+        } else {
+            removePendingIntakeVisit({
+                visitId: visitEntry.visitId,
+                invoiceNo: visitEntry.invoiceNo,
+                opNumber: visitEntry.opNumber,
+                phone: visitEntry.phone,
+                fullName: visitEntry.fullName,
+                visitDate: visitEntry.date
+            });
+        }
+        _lastSyncData = null;
+        _lastSyncAt = 0;
         if (normInv) upsertLocalInvoice(normInv);
         return patients[idx >= 0 ? idx : 0];
     }
@@ -844,7 +867,8 @@
                 const visitIdVal = colVisitId >= 0 ? safeCell(r, colVisitId) : '';
                 let visitStatusVal = colVisitStatus >= 0 ? safeCell(r, colVisitStatus) : '';
                 if (!visitStatusVal) {
-                    visitStatusVal = (!invNo && totalAmt <= 0 && visitIdVal) ? 'Pending' : 'Completed';
+                    const hasValidInv = Boolean(invNo && !isPlaceholderInvKey(cleanInvKey(invNo)));
+                    visitStatusVal = (totalAmt <= 0 && (!hasValidInv || !String(treatVal || '').trim())) ? 'Pending' : 'Completed';
                 }
                 const allergiesVal = colAllergies >= 0 ? safeCell(r, colAllergies) : '';
                 const chiefVal = colChief >= 0 ? safeCell(r, colChief) : '';
@@ -1046,8 +1070,10 @@
                 });
 
                 const rawVInv = v.invoiceNo || v.invoiceId || '';
+                const vTreatText = String(v.treatment || '').trim();
+                const vHasValidInv = Boolean(rawVInv && !isPlaceholderInvKey(cleanInvKey(rawVInv)));
                 const vStatusResolved = String(
-                    v.visitStatus || v.status || ((!rawVInv && vTot <= 0) ? 'Pending' : 'Completed')
+                    v.visitStatus || v.status || ((vTot <= 0 && (!vHasValidInv || !vTreatText)) ? 'Pending' : 'Completed')
                 ).trim();
 
                 const cleanVisit = {
@@ -1306,6 +1332,212 @@
         writeJsonStorage(STORAGE_KEYS.visitStatusOverrides, list.slice(-300));
     }
 
+    function savePendingIntakeVisit(visitEntry) {
+        if (!visitEntry) return;
+        const list = readJsonStorage(STORAGE_KEYS.pendingIntakes, []);
+        const vid = String(visitEntry.visitId || '').trim();
+        const normDate = normalizeYmd(visitEntry.date || visitEntry.timestamp) || localDateYmd();
+        const entry = {
+            visitId: vid,
+            date: normDate,
+            timestamp: visitEntry.timestamp || localTimestampStr(),
+            opNumber: String(visitEntry.opNumber || '').trim(),
+            fullName: String(visitEntry.fullName || '').trim(),
+            phone: String(visitEntry.phone || '').trim(),
+            address: String(visitEntry.address || '').trim(),
+            email: String(visitEntry.email || '').trim(),
+            dob: String(visitEntry.dob || '').trim(),
+            age: visitEntry.age || '',
+            gender: String(visitEntry.gender || '').trim(),
+            doctorConsulted: String(visitEntry.doctorConsulted || 'Dr. Jeswin Jose BDS').trim(),
+            medicalHistory: String(visitEntry.medicalHistory || '').trim(),
+            drugAllergies: String(visitEntry.drugAllergies || '').trim(),
+            chiefComplaint: String(visitEntry.chiefComplaint || '').trim(),
+            diseaseHistory: String(visitEntry.diseaseHistory || visitEntry.chiefComplaint || '').trim(),
+            visitStatus: 'Pending',
+            createdAt: Date.now()
+        };
+        const idx = list.findIndex(it => vid && it.visitId && it.visitId === vid);
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        writeJsonStorage(STORAGE_KEYS.pendingIntakes, list.slice(-200));
+    }
+
+    function removePendingIntakeVisit({ visitId = '', invoiceNo = '', opNumber = '', phone = '', fullName = '', visitDate = '' } = {}) {
+        const list = readJsonStorage(STORAGE_KEYS.pendingIntakes, []);
+        if (!Array.isArray(list) || list.length === 0) return;
+        const targetVid = String(visitId || '').trim();
+        const normDate = normalizeYmd(visitDate);
+        let removed = false;
+        const next = list.filter(it => {
+            if (targetVid && it.visitId && it.visitId === targetVid) {
+                removed = true;
+                return false;
+            }
+            return true;
+        });
+        if (!removed && (opNumber || phone || fullName)) {
+            const matchIdx = next.findIndex(it =>
+                samePatientIdentity(it, { opNumber, phone, fullName }) &&
+                (!normDate || !it.date || it.date === normDate)
+            );
+            if (matchIdx >= 0) next.splice(matchIdx, 1);
+        }
+        writeJsonStorage(STORAGE_KEYS.pendingIntakes, next);
+    }
+
+    function applyPendingIntakeVisits(patients) {
+        if (!Array.isArray(patients)) return;
+        const list = readJsonStorage(STORAGE_KEYS.pendingIntakes, []);
+        if (!Array.isArray(list) || list.length === 0) return;
+        const savedOverrides = readJsonStorage(STORAGE_KEYS.visitStatusOverrides, []);
+        const claimedVisitKeys = new Set();
+        const remainingIntakes = [];
+
+        list.forEach(pi => {
+            if (!pi) return;
+            const piVid = String(pi.visitId || '').trim();
+            const piDate = normalizeYmd(pi.date || pi.timestamp);
+
+            const hasExplicitOverride = Array.isArray(savedOverrides) && savedOverrides.some(ov =>
+                piVid && ov && ov.visitId && ov.visitId === piVid
+            );
+            if (hasExplicitOverride) return;
+
+            let pat = patients.find(p => samePatientIdentity(p, pi));
+            if (!pat) {
+                const newVisit = {
+                    visitId: piVid,
+                    visitStatus: 'Pending',
+                    timestamp: pi.timestamp || piDate,
+                    date: piDate,
+                    fullName: pi.fullName,
+                    phone: pi.phone,
+                    address: pi.address || pi.email || '',
+                    email: pi.email || pi.address || '',
+                    dob: pi.dob || '',
+                    opNumber: pi.opNumber || '',
+                    doctorConsulted: cleanDoctor(pi.doctorConsulted) || 'Dr. Jeswin Jose BDS',
+                    medicalHistory: pi.medicalHistory || '',
+                    drugAllergies: pi.drugAllergies || '',
+                    chiefComplaint: pi.chiefComplaint || '',
+                    diseaseHistory: pi.diseaseHistory || pi.chiefComplaint || '',
+                    treatment: '',
+                    treatmentCharge: 0,
+                    treatmentNos: 1,
+                    treatmentRate: 0,
+                    consultationCharge: 0,
+                    xrayCharge: 0,
+                    pharmacyCharge: 0,
+                    customCharges: [],
+                    totalAmount: 0,
+                    advancePayment: 0,
+                    balanceRemaining: 0,
+                    paymentMode: 'Cash',
+                    invoiceNo: '',
+                    driveFileUrl: ''
+                };
+                patients.unshift({
+                    fullName: pi.fullName || 'Patient',
+                    phone: pi.phone || '',
+                    email: pi.email || pi.address || '',
+                    address: pi.address || pi.email || '',
+                    dob: pi.dob || '',
+                    age: extractAgeFromDob(pi.dob, pi.age),
+                    opNumber: pi.opNumber || '',
+                    gender: pi.gender || 'Not Specified',
+                    doctorConsulted: cleanDoctor(pi.doctorConsulted) || 'Dr. Jeswin Jose BDS',
+                    medicalHistory: pi.medicalHistory || '',
+                    drugAllergies: pi.drugAllergies || '',
+                    chiefComplaint: pi.chiefComplaint || '',
+                    diseaseHistory: pi.diseaseHistory || '',
+                    latestVisit: pi.timestamp || piDate,
+                    firstVisit: pi.timestamp || piDate,
+                    visitsCount: 1,
+                    totalBilled: 0,
+                    visits: [newVisit],
+                    invoices: []
+                });
+                remainingIntakes.push(pi);
+                return;
+            }
+
+            const visits = Array.isArray(pat.visits) ? pat.visits : (pat.visits = []);
+            if (piVid) {
+                const exactV = visits.find(v => v.visitId === piVid);
+                if (exactV) {
+                    if (visitStatusPriority(exactV.visitStatus) >= 1) {
+                        return;
+                    }
+                    exactV.visitStatus = 'Pending';
+                    remainingIntakes.push(pi);
+                    return;
+                }
+            }
+
+            const unbilledCloudV = visits.find((v, vIdx) => {
+                const key = `${pat.opNumber || pat.phone || pat.fullName}_${vIdx}`;
+                if (claimedVisitKeys.has(key)) return false;
+                if (v.visitId && piVid && v.visitId !== piVid) return false;
+                const vInvKey = cleanInvKey(v.invoiceNo);
+                const ovForCloudInv = Array.isArray(savedOverrides) && !isPlaceholderInvKey(vInvKey) &&
+                    savedOverrides.some(ov => ov && cleanInvKey(ov.invoiceNo) === vInvKey);
+                if (ovForCloudInv) return false;
+                const vd = normalizeYmd(v.date || v.timestamp);
+                const tot = parseNum(v.totalAmount);
+                return (!piDate || !vd || vd === piDate) && tot <= 0 && visitStatusPriority(v.visitStatus) < 2;
+            });
+
+            if (unbilledCloudV) {
+                const idxUsed = visits.indexOf(unbilledCloudV);
+                claimedVisitKeys.add(`${pat.opNumber || pat.phone || pat.fullName}_${idxUsed}`);
+                if (!unbilledCloudV.visitId && piVid) unbilledCloudV.visitId = piVid;
+                unbilledCloudV.visitStatus = 'Pending';
+                if (!unbilledCloudV.chiefComplaint && pi.chiefComplaint) unbilledCloudV.chiefComplaint = pi.chiefComplaint;
+                remainingIntakes.push(pi);
+            } else {
+                visits.unshift({
+                    visitId: piVid,
+                    visitStatus: 'Pending',
+                    timestamp: pi.timestamp || piDate,
+                    date: piDate,
+                    fullName: pat.fullName || pi.fullName,
+                    phone: pat.phone || pi.phone,
+                    address: pat.address || pi.address || '',
+                    email: pat.email || pi.email || '',
+                    dob: pat.dob || pi.dob || '',
+                    opNumber: pat.opNumber || pi.opNumber || '',
+                    doctorConsulted: cleanDoctor(pi.doctorConsulted) || pat.doctorConsulted || 'Dr. Jeswin Jose BDS',
+                    medicalHistory: pat.medicalHistory || pi.medicalHistory || '',
+                    drugAllergies: pat.drugAllergies || pi.drugAllergies || '',
+                    chiefComplaint: pi.chiefComplaint || '',
+                    diseaseHistory: pi.diseaseHistory || pi.chiefComplaint || '',
+                    treatment: '',
+                    treatmentCharge: 0,
+                    treatmentNos: 1,
+                    treatmentRate: 0,
+                    consultationCharge: 0,
+                    xrayCharge: 0,
+                    pharmacyCharge: 0,
+                    customCharges: [],
+                    totalAmount: 0,
+                    advancePayment: 0,
+                    balanceRemaining: 0,
+                    paymentMode: 'Cash',
+                    invoiceNo: '',
+                    driveFileUrl: ''
+                });
+                pat.visitsCount = visits.length;
+                if (pi.timestamp && (!pat.latestVisit || pi.timestamp > pat.latestVisit)) {
+                    pat.latestVisit = pi.timestamp;
+                }
+                remainingIntakes.push(pi);
+            }
+        });
+
+        writeJsonStorage(STORAGE_KEYS.pendingIntakes, remainingIntakes.slice(-200));
+    }
+
     function applyVisitStatusOverrides(patients, extraUpdates = []) {
         if (!Array.isArray(patients) || patients.length === 0) return;
         const savedOverrides = readJsonStorage(STORAGE_KEYS.visitStatusOverrides, []);
@@ -1329,15 +1561,21 @@
             }
             if (vIdx < 0 && targetDate) {
                 vIdx = visits.findIndex(v => {
+                    if (su.visitId && v.visitId && v.visitId !== su.visitId) return false;
+                    if (!su.visitId && isPlaceholderInvKey(targetInvKey) && v.visitId) return false;
                     const vd = normalizeYmd(v.date || v.timestamp);
                     return vd === targetDate && visitStatusPriority(v.visitStatus) < visitStatusPriority(targetStatus);
                 });
                 if (vIdx < 0) {
-                    vIdx = visits.findIndex(v => normalizeYmd(v.date || v.timestamp) === targetDate);
+                    vIdx = visits.findIndex(v => {
+                        if (su.visitId && v.visitId && v.visitId !== su.visitId) return false;
+                        if (!su.visitId && isPlaceholderInvKey(targetInvKey) && v.visitId) return false;
+                        return normalizeYmd(v.date || v.timestamp) === targetDate;
+                    });
                 }
             }
             if (vIdx < 0 && visits.length > 0 && !su.visitId && isPlaceholderInvKey(targetInvKey) && !targetDate) {
-                vIdx = 0;
+                vIdx = visits.findIndex(v => !v.visitId);
             }
             if (vIdx >= 0) {
                 if (visitStatusPriority(targetStatus) >= visitStatusPriority(visits[vIdx].visitStatus)) {
@@ -1505,7 +1743,8 @@
             const baseInvoices = invoicesCloudOk ? [...cloudInvoices, ...pendingInvoices] : [...localInvoices];
             const merged = enrichPatientsAndInvoices(basePatients, baseInvoices);
 
-            // Preserve any pending status overrides (e.g. 'Completed' or 'Removed') not yet reflected in cloud
+            // Preserve newly registered / revisited Pending intake visits, then apply doctor status overrides
+            applyPendingIntakeVisits(merged.patients);
             const pendingStatusUpdates = Array.isArray(pendingList)
                 ? pendingList.filter(p => p && p.action === 'updatePatientVisitStatus')
                 : [];
@@ -1555,6 +1794,7 @@
             ? pendingList.filter(p => p && p.action === 'updatePatientVisitStatus')
             : [];
         const merged = enrichPatientsAndInvoices([...localPatients], [...localInvoices]);
+        applyPendingIntakeVisits(merged.patients);
         applyVisitStatusOverrides(merged.patients, pendingStatusUpdates);
         return {
             patients: merged.patients,
@@ -2105,6 +2345,14 @@ Thank you for choosing Manjaly Dental Care!
             visitDate: normVisitDate,
             visitStatus
         });
+        removePendingIntakeVisit({
+            visitId,
+            invoiceNo,
+            opNumber,
+            phone,
+            fullName,
+            visitDate: normVisitDate
+        });
         _lastSyncData = null;
         _lastSyncAt = 0;
 
@@ -2144,6 +2392,7 @@ Thank you for choosing Manjaly Dental Care!
         writeJsonStorage(STORAGE_KEYS.appointments, []);
         writeJsonStorage(STORAGE_KEYS.pendingSync, []);
         writeJsonStorage(STORAGE_KEYS.visitStatusOverrides, []);
+        writeJsonStorage(STORAGE_KEYS.pendingIntakes, []);
         try {
             localStorage.removeItem('dental_recent_searches');
             localStorage.removeItem('dental_cached_patients_directory');
@@ -2152,6 +2401,7 @@ Thank you for choosing Manjaly Dental Care!
             localStorage.removeItem(STORAGE_KEYS.appointments);
             localStorage.removeItem(STORAGE_KEYS.pendingSync);
             localStorage.removeItem(STORAGE_KEYS.visitStatusOverrides);
+            localStorage.removeItem(STORAGE_KEYS.pendingIntakes);
         } catch (_) {}
         _lastSyncData = { patients: [], invoices: [], appointments: [], fromCloud: true };
         _lastSyncAt = Date.now();

@@ -123,6 +123,7 @@ class StorageService extends ChangeNotifier {
       _patients.removeWhere((p) => isDummyPatient(p.name, p.phone, p.id));
       _appointments.removeWhere((a) => isDummyAppointment(a.id, a.patientName, a.phone));
       _invoices.removeWhere((i) => isDummyInvoice(i.id, i.patientName));
+      await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients);
     } catch (e) {
       _patients.clear();
@@ -136,6 +137,182 @@ class StorageService extends ChangeNotifier {
 
     // Auto-sync with connected Google Sheet in background
     syncWithCloud();
+  }
+
+  Future<void> _savePendingIntakeVisit(Patient patient, VisitRecord visit) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_pending_intake_visits');
+      final List<Map<String, dynamic>> list = [];
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is List) {
+          for (final item in dec) {
+            if (item is Map) list.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      final vid = visit.visitId.trim();
+      final normDate = ApiService.normalizeYmd(visit.date.isNotEmpty ? visit.date : patient.registrationDate);
+      final entry = {
+        'visitId': vid,
+        'visitDate': normDate,
+        'patient': patient.toJson(),
+        'visit': visit.toJson(),
+      };
+      list.removeWhere((item) {
+        final iVid = (item['visitId'] ?? '').toString().trim();
+        return vid.isNotEmpty && iVid.isNotEmpty && iVid == vid;
+      });
+      list.add(entry);
+      final trimmed = list.length > 200 ? list.sublist(list.length - 200) : list;
+      await prefs.setString('manjaly_pending_intake_visits', jsonEncode(trimmed));
+    } catch (_) {}
+  }
+
+  Future<void> _removePendingIntakeVisit({
+    required Patient patient,
+    String visitId = '',
+    String visitDate = '',
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_pending_intake_visits');
+      if (raw == null || raw.isEmpty) return;
+      final dec = jsonDecode(raw);
+      if (dec is! List) return;
+      final list = dec.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      final targetVid = visitId.trim();
+      final targetDate = ApiService.normalizeYmd(visitDate);
+      bool removed = false;
+      list.removeWhere((item) {
+        final iVid = (item['visitId'] ?? '').toString().trim();
+        if (targetVid.isNotEmpty && iVid.isNotEmpty && iVid == targetVid) {
+          removed = true;
+          return true;
+        }
+        return false;
+      });
+      if (!removed) {
+        final idx = list.indexWhere((item) {
+          final pMap = item['patient'] is Map ? Map<String, dynamic>.from(item['patient'] as Map) : <String, dynamic>{};
+          final samePat = ApiService.samePatientIdentity(
+            patient,
+            name: (pMap['name'] ?? '').toString(),
+            phone: (pMap['phone'] ?? '').toString(),
+            opNumber: (pMap['opNumber'] ?? '').toString(),
+          );
+          final iDate = (item['visitDate'] ?? '').toString().trim();
+          return samePat && (targetDate.isEmpty || iDate.isEmpty || iDate == targetDate);
+        });
+        if (idx >= 0) list.removeAt(idx);
+      }
+      await prefs.setString('manjaly_pending_intake_visits', jsonEncode(list));
+    } catch (_) {}
+  }
+
+  Future<void> _applyPendingIntakeVisits(List<Patient> targetPatients) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_pending_intake_visits');
+      if (raw == null || raw.isEmpty) return;
+      final dec = jsonDecode(raw);
+      if (dec is! List || dec.isEmpty) return;
+
+      final List<Map<String, dynamic>> savedOverrides = [];
+      final rawOv = prefs.getString('manjaly_visit_status_overrides');
+      if (rawOv != null && rawOv.isNotEmpty) {
+        final decOv = jsonDecode(rawOv);
+        if (decOv is List) {
+          for (final o in decOv) {
+            if (o is Map) savedOverrides.add(Map<String, dynamic>.from(o));
+          }
+        }
+      }
+
+      final Set<String> claimedCloudVisits = {};
+      final List<Map<String, dynamic>> remaining = [];
+
+      for (final rawItem in dec) {
+        if (rawItem is! Map) continue;
+        final item = Map<String, dynamic>.from(rawItem);
+        final pMap = item['patient'] is Map ? Map<String, dynamic>.from(item['patient'] as Map) : null;
+        final vMap = item['visit'] is Map ? Map<String, dynamic>.from(item['visit'] as Map) : null;
+        if (pMap == null || vMap == null) continue;
+
+        final piPat = Patient.fromJson(pMap);
+        final piVisit = VisitRecord.fromJson(vMap);
+        final piVid = piVisit.visitId.trim();
+        final piDate = ApiService.normalizeYmd(piVisit.date.isNotEmpty ? piVisit.date : piPat.registrationDate);
+
+        final hasExplicitOv = piVid.isNotEmpty &&
+            savedOverrides.any((ov) => (ov['visitId'] ?? '').toString().trim() == piVid);
+        if (hasExplicitOv) continue;
+
+        final pIdx = targetPatients.indexWhere((p) =>
+            p.id == piPat.id ||
+            ApiService.samePatientIdentity(p, name: piPat.name, phone: piPat.phone, opNumber: piPat.opNumber));
+
+        if (pIdx < 0) {
+          targetPatients.insert(0, piPat);
+          remaining.add(item);
+          continue;
+        }
+
+        final existing = targetPatients[pIdx];
+        final visits = List<VisitRecord>.from(existing.visits);
+        if (piVid.isNotEmpty) {
+          final exactIdx = visits.indexWhere((v) => v.visitId == piVid);
+          if (exactIdx >= 0) {
+            if (ApiService.visitStatusPriority(visits[exactIdx].status) >= 1) {
+              continue;
+            }
+            visits[exactIdx] = visits[exactIdx].copyWith(status: 'Pending');
+            targetPatients[pIdx] = existing.copyWith(visits: visits);
+            remaining.add(item);
+            continue;
+          }
+        }
+
+        int unbilledIdx = -1;
+        for (int vi = 0; vi < visits.length; vi++) {
+          final v = visits[vi];
+          final claimKey = '${existing.id}_$vi';
+          if (claimedCloudVisits.contains(claimKey)) continue;
+          if (v.visitId.isNotEmpty && piVid.isNotEmpty && v.visitId != piVid) continue;
+          final vInv = v.invoiceId.trim().toLowerCase();
+          final ovForInv = !ApiService.isPlaceholderInvoiceId(vInv) &&
+              savedOverrides.any((ov) => (ov['invoiceId'] ?? '').toString().trim().toLowerCase() == vInv);
+          if (ovForInv) continue;
+          final vd = ApiService.normalizeYmd(v.date);
+          if ((piDate.isEmpty || vd.isEmpty || vd == piDate) &&
+              v.amount <= 0 &&
+              ApiService.visitStatusPriority(v.status) < 2) {
+            unbilledIdx = vi;
+            break;
+          }
+        }
+
+        if (unbilledIdx >= 0) {
+          claimedCloudVisits.add('${existing.id}_$unbilledIdx');
+          final cur = visits[unbilledIdx];
+          visits[unbilledIdx] = cur.copyWith(
+            visitId: cur.visitId.isNotEmpty ? cur.visitId : piVid,
+            status: 'Pending',
+            chiefComplaint: cur.chiefComplaint.isNotEmpty ? cur.chiefComplaint : piVisit.chiefComplaint,
+          );
+        } else {
+          visits.insert(0, piVisit.copyWith(status: 'Pending'));
+        }
+        targetPatients[pIdx] = existing.copyWith(
+          visits: visits,
+          totalVisits: visits.length,
+        );
+        remaining.add(item);
+      }
+
+      await prefs.setString('manjaly_pending_intake_visits', jsonEncode(remaining));
+    } catch (_) {}
   }
 
   Future<void> _saveVisitStatusOverride({
@@ -234,15 +411,22 @@ class StorageService extends ChangeNotifier {
         vIdx = visits.indexWhere((v) => v.invoiceId.toLowerCase() == invId.toLowerCase());
       }
       if (vIdx < 0 && vDate.isNotEmpty) {
-        vIdx = visits.indexWhere((v) =>
-            ApiService.normalizeYmd(v.date) == vDate &&
-            ApiService.visitStatusPriority(v.status) < ApiService.visitStatusPriority(targetStatus));
+        vIdx = visits.indexWhere((v) {
+          if (vid.isNotEmpty && v.visitId.isNotEmpty && v.visitId != vid) return false;
+          if (vid.isEmpty && ApiService.isPlaceholderInvoiceId(invId) && v.visitId.isNotEmpty) return false;
+          return ApiService.normalizeYmd(v.date) == vDate &&
+              ApiService.visitStatusPriority(v.status) < ApiService.visitStatusPriority(targetStatus);
+        });
         if (vIdx < 0) {
-          vIdx = visits.indexWhere((v) => ApiService.normalizeYmd(v.date) == vDate);
+          vIdx = visits.indexWhere((v) {
+            if (vid.isNotEmpty && v.visitId.isNotEmpty && v.visitId != vid) return false;
+            if (vid.isEmpty && ApiService.isPlaceholderInvoiceId(invId) && v.visitId.isNotEmpty) return false;
+            return ApiService.normalizeYmd(v.date) == vDate;
+          });
         }
       }
       if (vIdx < 0 && visits.isNotEmpty && vid.isEmpty && ApiService.isPlaceholderInvoiceId(invId) && vDate.isEmpty) {
-        vIdx = 0;
+        vIdx = visits.indexWhere((v) => v.visitId.isEmpty);
       }
       if (vIdx >= 0) {
         if (ApiService.visitStatusPriority(targetStatus) >= ApiService.visitStatusPriority(visits[vIdx].status)) {
@@ -417,6 +601,7 @@ class StorageService extends ChangeNotifier {
       await prefs.remove('manjaly_invoices');
       await prefs.remove('manjaly_pending_registrations');
       await prefs.remove('manjaly_visit_status_overrides');
+      await prefs.remove('manjaly_pending_intake_visits');
     } catch (_) {}
     await _persist();
     notifyListeners();
@@ -508,6 +693,7 @@ class StorageService extends ChangeNotifier {
         _patients.clear();
         _patients.addAll(mergedPatients);
       }
+      await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients, pendingStatusUpdates);
 
       if (appointmentsCloudOk) {
@@ -822,6 +1008,11 @@ class StorageService extends ChangeNotifier {
     } else {
       _patients.insert(0, patient);
     }
+    for (final v in patient.visits) {
+      if (v.status.trim().toLowerCase() == 'pending') {
+        await _savePendingIntakeVisit(patient, v);
+      }
+    }
     await _persist();
     notifyListeners();
   }
@@ -958,6 +1149,21 @@ class StorageService extends ChangeNotifier {
       }
     }
 
+    await _removePendingIntakeVisit(
+      patient: pIdx >= 0
+          ? _patients[pIdx]
+          : Patient(
+              id: '',
+              opNumber: invoice.opNumber,
+              name: invoice.patientName,
+              phone: invoice.phone,
+              gender: '',
+              doctor: invoice.doctor,
+              registrationDate: invoice.date,
+            ),
+      visitId: visitId,
+      visitDate: invoice.date,
+    );
     await _persist();
     notifyListeners();
   }
@@ -1030,6 +1236,11 @@ class StorageService extends ChangeNotifier {
       invoiceId: invoiceId,
       visitDate: normDate,
       status: status,
+    );
+    await _removePendingIntakeVisit(
+      patient: patient,
+      visitId: visitId,
+      visitDate: normDate,
     );
 
     final res = await ApiService.updatePatientVisitStatusOnline(
