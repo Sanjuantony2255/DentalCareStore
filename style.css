@@ -5188,6 +5188,7 @@ body {
 
 .patient-card-sub-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.35rem;
 }
 
@@ -6251,8 +6252,14 @@ html, body {
         font-size: 1.38rem;
     }
 
-    .modal-footer-actions > button {
+    .modal-footer-actions > button,
+    .modal-footer-actions > div > button {
         flex: 1 1 100%;
+        justify-content: center;
+    }
+
+    .modal-footer-actions > div {
+        width: 100%;
     }
 
     .ref-inv-table th,
@@ -6535,37 +6542,22 @@ select optgroup {
         width: 100%;
     }
 
-    .doc-doctor-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    background: #e0f2fe;
-    color: #0369a1;
-    border: 1px solid #7dd3fc;
-    padding: 3px 9px;
-    border-radius: 8px;
-    font-size: 0.78rem;
-    font-weight: 700;
-    line-height: 1.3;
-    word-break: break-word;
-}
-
-select,
-select option {
-    background-color: #ffffff;
-    color: #0f172a;
-    font-weight: 600;
-}
-
-select optgroup {
-    background-color: #f0fdfa;
-    color: #0f766e;
-    font-weight: 800;
-}
-
-.doc-mode-chip {
+    .doc-mode-chip {
         flex: 1 1 auto;
         text-align: center;
+    }
+
+    .modal-footer-actions > div {
+        width: 100%;
+    }
+
+    .modal-footer-actions > div > button {
+        flex: 1 1 calc(50% - 0.3rem);
+        justify-content: center;
+    }
+
+    .doc-date-pill {
+        min-height: 36px;
     }
 
     .doc-datewise-toolbar {
@@ -6656,8 +6648,16 @@ select optgroup {
         padding: 0.22rem 0.48rem;
     }
 
-    .doc-patient-summary-grid {
+    .doc-patient-summary-grid,
+    .patient-meta-grid {
         grid-template-columns: 1fr;
+    }
+
+    #bannerApptDateInput,
+    #bannerSaveApptDateBtn {
+        width: 100%;
+        font-size: 16px;
+        justify-content: center;
     }
 
     .doc-mode-chip {

@@ -154,6 +154,9 @@ class ApiService {
           'paymentMode': invoice?.paymentMode ?? 'Cash',
           'notes': invoice?.notes ?? '',
           'date': invoice?.date ?? patient.registrationDate,
+          'appointmentDate': patient.visits.isNotEmpty
+              ? patient.visits.first.appointmentDate
+              : patient.registrationDate,
           'timestamp': invoice?.date ?? patient.registrationDate,
           'lastVisitDate': invoice?.date ?? patient.registrationDate,
           'invoiceNumber': staffIntakeOnly ? '' : (invoice?.id ?? ''),
@@ -242,8 +245,31 @@ class ApiService {
       'paymentMode': invoice.paymentMode,
       'notes': invoice.notes,
       'date': invoice.date,
+      'appointmentDate': invoice.date,
       'timestamp': invoice.date,
       'invoiceNo': invoice.id,
+    });
+  }
+
+  /// Updates the appointment date of a registered/revisited patient visit in Google Sheets.
+  static Future<Map<String, dynamic>?> updatePatientAppointmentDateOnline({
+    String visitId = '',
+    String invoiceNo = '',
+    String opNumber = '',
+    String phone = '',
+    String fullName = '',
+    String previousDate = '',
+    required String appointmentDate,
+  }) async {
+    return _postJsonToScript({
+      'action': 'updatePatientAppointmentDate',
+      'visitId': visitId,
+      'invoiceNo': isPlaceholderInvoiceId(invoiceNo) ? '' : invoiceNo,
+      'opNumber': opNumber,
+      'phone': phone,
+      'fullName': fullName,
+      'previousDate': previousDate,
+      'appointmentDate': appointmentDate,
     });
   }
 
@@ -772,6 +798,8 @@ class ApiService {
                 if (v is Map) {
                   final rawVDate = v['date']?.toString() ?? v['timestamp']?.toString() ?? latestVisit;
                   final vDate = normalizeYmd(rawVDate).isNotEmpty ? normalizeYmd(rawVDate) : latestVisit;
+                  final rawApptDate = (v['appointmentDate'] ?? v['lastVisitDate'] ?? vDate).toString();
+                  final vApptDate = normalizeYmd(rawApptDate).isNotEmpty ? normalizeYmd(rawApptDate) : vDate;
                   final vDoc = v['doctor']?.toString() ?? v['doctorConsulted']?.toString() ?? doctor;
                   final vTreatDesc = v['treatment']?.toString() ?? v['notes']?.toString() ?? v['diseaseHistory']?.toString() ?? diseaseHistory;
                   final vNotes = v['notes']?.toString() ?? vTreatDesc;
@@ -819,7 +847,8 @@ class ApiService {
 
                   visits.add(VisitRecord(
                     visitId: vIdStr,
-                    date: vDate,
+                    date: vApptDate.isNotEmpty ? vApptDate : vDate,
+                    appointmentDate: vApptDate,
                     doctor: vDoc,
                     notes: vTreatDesc.isNotEmpty ? vTreatDesc : vNotes,
                     chiefComplaint: vChief,
@@ -1008,6 +1037,7 @@ class ApiService {
             final colInv = _findCol(headers, ['invoice'], 16, excludes: ['drive', 'url']);
             final colVisitId = _findCol(headers, ['visit id', 'visitid'], -1);
             final colVisitStatus = _findCol(headers, ['visit status', 'status'], -1);
+            final colApptDate = _findCol(headers, ['appointment date', 'appt date'], -1);
 
             final List<Patient> csvPatients = [];
             final startIdx = hasHeader ? 1 : 0;
@@ -1082,10 +1112,14 @@ class ApiService {
               final payMode = colPayMode >= 0 && _safeCell(r, colPayMode).isNotEmpty ? _safeCell(r, colPayMode) : 'Cash';
 
               final normVisitDate = normalizeYmd(timestamp);
-              final visitDate = normVisitDate.isNotEmpty ? normVisitDate : timestamp.split(' ').first;
+              final rawApptCell = colApptDate >= 0 ? normalizeYmd(_safeCell(r, colApptDate)) : '';
+              final visitDate = rawApptCell.isNotEmpty
+                  ? rawApptCell
+                  : (normVisitDate.isNotEmpty ? normVisitDate : timestamp.split(' ').first);
               final visit = VisitRecord(
                 visitId: rawVisitId,
                 date: visitDate.isNotEmpty ? visitDate : '2026-10-14',
+                appointmentDate: visitDate.isNotEmpty ? visitDate : '2026-10-14',
                 doctor: doctor,
                 notes: visitStatus == 'Pending' ? chiefComp : treatNotes,
                 chiefComplaint: chiefComp,

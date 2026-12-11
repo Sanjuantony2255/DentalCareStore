@@ -125,6 +125,7 @@ class StorageService extends ChangeNotifier {
       _invoices.removeWhere((i) => isDummyInvoice(i.id, i.patientName));
       await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients);
+      await _applySavedAppointmentDateOverrides(_patients);
     } catch (e) {
       _patients.clear();
       _appointments.clear();
@@ -264,10 +265,19 @@ class StorageService extends ChangeNotifier {
         if (piVid.isNotEmpty) {
           final exactIdx = visits.indexWhere((v) => v.visitId == piVid);
           if (exactIdx >= 0) {
-            if (ApiService.visitStatusPriority(visits[exactIdx].status) >= 1) {
+            final cur = visits[exactIdx];
+            final updatedAppt = piVisit.appointmentDate.isNotEmpty ? piVisit.appointmentDate : cur.appointmentDate;
+            if (ApiService.visitStatusPriority(cur.status) >= 1) {
+              if (updatedAppt.isNotEmpty && updatedAppt != cur.appointmentDate) {
+                visits[exactIdx] = cur.copyWith(appointmentDate: updatedAppt);
+                targetPatients[pIdx] = existing.copyWith(visits: visits);
+              }
               continue;
             }
-            visits[exactIdx] = visits[exactIdx].copyWith(status: 'Pending');
+            visits[exactIdx] = cur.copyWith(
+              status: 'Pending',
+              appointmentDate: updatedAppt,
+            );
             targetPatients[pIdx] = existing.copyWith(visits: visits);
             remaining.add(item);
             continue;
@@ -299,6 +309,7 @@ class StorageService extends ChangeNotifier {
           visits[unbilledIdx] = cur.copyWith(
             visitId: cur.visitId.isNotEmpty ? cur.visitId : piVid,
             status: 'Pending',
+            appointmentDate: piVisit.appointmentDate.isNotEmpty ? piVisit.appointmentDate : cur.appointmentDate,
             chiefComplaint: cur.chiefComplaint.isNotEmpty ? cur.chiefComplaint : piVisit.chiefComplaint,
           );
         } else {
@@ -437,11 +448,139 @@ class StorageService extends ChangeNotifier {
         visits.add(VisitRecord(
           visitId: vid,
           date: vDate.isNotEmpty ? vDate : pat.registrationDate,
+          appointmentDate: vDate.isNotEmpty ? vDate : pat.registrationDate,
           doctor: pat.doctor,
           notes: '',
           chiefComplaint: pat.diseaseHistory,
           invoiceId: invId,
           status: targetStatus,
+          amount: pat.totalBilled,
+        ));
+        targetPatients[pIdx] = pat.copyWith(visits: visits, totalVisits: visits.length);
+      }
+    }
+  }
+
+  Future<void> _saveAppointmentDateOverride({
+    required Patient patient,
+    String visitId = '',
+    String invoiceId = '',
+    String previousDate = '',
+    required String appointmentDate,
+  }) async {
+    try {
+      final normAppt = ApiService.normalizeYmd(appointmentDate);
+      if (normAppt.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_appointment_date_overrides');
+      final List<Map<String, dynamic>> list = [];
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is List) {
+          for (final item in dec) {
+            if (item is Map) list.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      final normPrev = ApiService.normalizeYmd(previousDate);
+      final cleanInv = ApiService.isPlaceholderInvoiceId(invoiceId) ? '' : invoiceId.trim();
+      final entry = {
+        'visitId': visitId.trim(),
+        'invoiceId': cleanInv,
+        'opNumber': patient.opNumber.trim(),
+        'phone': patient.phone.trim(),
+        'fullName': patient.name.trim(),
+        'previousDate': normPrev,
+        'appointmentDate': normAppt,
+      };
+      list.removeWhere((item) {
+        final iVid = (item['visitId'] ?? '').toString().trim();
+        if (visitId.trim().isNotEmpty && iVid.isNotEmpty && iVid == visitId.trim()) return true;
+        final iInv = (item['invoiceId'] ?? '').toString().trim();
+        if (cleanInv.isNotEmpty && iInv.isNotEmpty && iInv.toLowerCase() == cleanInv.toLowerCase()) return true;
+        final iDate = (item['previousDate'] ?? '').toString().trim();
+        final samePat = ApiService.samePatientIdentity(
+          patient,
+          name: (item['fullName'] ?? '').toString(),
+          phone: (item['phone'] ?? '').toString(),
+          opNumber: (item['opNumber'] ?? '').toString(),
+        );
+        return samePat && (normPrev.isEmpty || iDate.isEmpty || iDate == normPrev);
+      });
+      list.add(entry);
+      final trimmed = list.length > 300 ? list.sublist(list.length - 300) : list;
+      await prefs.setString('manjaly_appointment_date_overrides', jsonEncode(trimmed));
+    } catch (_) {}
+  }
+
+  Future<void> _applySavedAppointmentDateOverrides(
+    List<Patient> targetPatients, [
+    List<Map<String, dynamic>> extraUpdates = const [],
+  ]) async {
+    if (targetPatients.isEmpty) return;
+    final List<Map<String, dynamic>> allOverrides = [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_appointment_date_overrides');
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is List) {
+          for (final item in dec) {
+            if (item is Map) allOverrides.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+    } catch (_) {}
+    allOverrides.addAll(extraUpdates);
+    if (allOverrides.isEmpty) return;
+
+    for (final ov in allOverrides) {
+      final apptDate = ApiService.normalizeYmd((ov['appointmentDate'] ?? '').toString());
+      if (apptDate.isEmpty) continue;
+      final vid = (ov['visitId'] ?? '').toString().trim();
+      final invId = (ov['invoiceId'] ?? '').toString().trim();
+      final prevDate = ApiService.normalizeYmd((ov['previousDate'] ?? '').toString());
+      final op = (ov['opNumber'] ?? '').toString().trim();
+      final phone = (ov['phone'] ?? '').toString().trim();
+      final name = (ov['fullName'] ?? '').toString().trim();
+
+      final pIdx = targetPatients.indexWhere(
+        (p) => ApiService.samePatientIdentity(p, name: name, phone: phone, opNumber: op),
+      );
+      if (pIdx < 0) continue;
+
+      final pat = targetPatients[pIdx];
+      final visits = List<VisitRecord>.from(pat.visits);
+      int vIdx = -1;
+      if (vid.isNotEmpty) {
+        vIdx = visits.indexWhere((v) => v.visitId == vid);
+      }
+      if (vIdx < 0 && !ApiService.isPlaceholderInvoiceId(invId)) {
+        vIdx = visits.indexWhere((v) => v.invoiceId.toLowerCase() == invId.toLowerCase());
+      }
+      if (vIdx < 0 && prevDate.isNotEmpty) {
+        vIdx = visits.indexWhere((v) {
+          if (vid.isNotEmpty && v.visitId.isNotEmpty && v.visitId != vid) return false;
+          final vd = ApiService.normalizeYmd(v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date);
+          return vd == prevDate || ApiService.normalizeYmd(v.date) == prevDate;
+        });
+      }
+      if (vIdx < 0 && visits.isNotEmpty) {
+        vIdx = 0;
+      }
+      if (vIdx >= 0) {
+        visits[vIdx] = visits[vIdx].copyWith(appointmentDate: apptDate);
+        targetPatients[pIdx] = pat.copyWith(visits: visits);
+      } else {
+        visits.add(VisitRecord(
+          visitId: vid,
+          date: prevDate.isNotEmpty ? prevDate : pat.registrationDate,
+          appointmentDate: apptDate,
+          doctor: pat.doctor,
+          notes: '',
+          chiefComplaint: pat.diseaseHistory,
+          invoiceId: invId,
+          status: 'Pending',
           amount: pat.totalBilled,
         ));
         targetPatients[pIdx] = pat.copyWith(visits: visits, totalVisits: visits.length);
@@ -458,6 +597,7 @@ class StorageService extends ChangeNotifier {
     String visitId = '',
     String visitStatus = '',
     String visitDate = '',
+    String appointmentDate = '',
     String chiefComplaint = '',
   }) async {
     try {
@@ -487,6 +627,7 @@ class StorageService extends ChangeNotifier {
         'visitId': visitId,
         'visitStatus': visitStatus,
         'visitDate': visitDate,
+        'appointmentDate': appointmentDate,
         'chiefComplaint': chiefComplaint,
         'patient': patient.toJson(),
         if (invoice != null) 'invoice': invoice.toJson(),
@@ -528,6 +669,17 @@ class StorageService extends ChangeNotifier {
               fullName: p.name,
               visitDate: (item['visitDate'] ?? '').toString(),
               visitStatus: vStatus.isNotEmpty ? vStatus : 'Completed',
+            );
+          } else if (action == 'updatePatientAppointmentDate') {
+            final apptDate = ApiService.normalizeYmd((item['appointmentDate'] ?? '').toString());
+            res = await ApiService.updatePatientAppointmentDateOnline(
+              visitId: vid,
+              invoiceNo: inv?.id ?? '',
+              opNumber: p.opNumber,
+              phone: p.phone,
+              fullName: p.name,
+              previousDate: (item['visitDate'] ?? '').toString(),
+              appointmentDate: apptDate,
             );
           } else if (action == 'completePatientTreatment' && inv != null) {
             res = await ApiService.completePatientTreatmentOnline(
@@ -601,6 +753,7 @@ class StorageService extends ChangeNotifier {
       await prefs.remove('manjaly_invoices');
       await prefs.remove('manjaly_pending_registrations');
       await prefs.remove('manjaly_visit_status_overrides');
+      await prefs.remove('manjaly_appointment_date_overrides');
       await prefs.remove('manjaly_pending_intake_visits');
     } catch (_) {}
     await _persist();
@@ -620,10 +773,11 @@ class StorageService extends ChangeNotifier {
       final bool appointmentsCloudOk = data['appointmentsCloudOk'] == true;
       final bool invoicesCloudOk = data['invoicesCloudOk'] == true;
 
-      // Load any still-unsynced offline registrations & status overrides so they are not lost while offline
+      // Load any still-unsynced offline registrations & status/date overrides so they are not lost while offline
       final List<Patient> pendingPatients = [];
       final List<Invoice> pendingInvoices = [];
       final List<Map<String, dynamic>> pendingStatusUpdates = [];
+      final List<Map<String, dynamic>> pendingDateUpdates = [];
       try {
         final prefs = await SharedPreferences.getInstance();
         final rawPending = prefs.getString('manjaly_pending_registrations');
@@ -644,6 +798,20 @@ class StorageService extends ChangeNotifier {
                     'fullName': (pMap['name'] ?? '').toString(),
                     'visitDate': (item['visitDate'] ?? '').toString(),
                     'visitStatus': (item['visitStatus'] ?? 'Completed').toString(),
+                  });
+                  continue;
+                }
+                if (act == 'updatePatientAppointmentDate') {
+                  final pMap = item['patient'] is Map ? Map<String, dynamic>.from(item['patient'] as Map) : <String, dynamic>{};
+                  final invMap = item['invoice'] is Map ? Map<String, dynamic>.from(item['invoice'] as Map) : <String, dynamic>{};
+                  pendingDateUpdates.add({
+                    'visitId': (item['visitId'] ?? '').toString(),
+                    'invoiceId': (invMap['id'] ?? '').toString(),
+                    'opNumber': (pMap['opNumber'] ?? '').toString(),
+                    'phone': (pMap['phone'] ?? '').toString(),
+                    'fullName': (pMap['name'] ?? '').toString(),
+                    'previousDate': (item['visitDate'] ?? '').toString(),
+                    'appointmentDate': ApiService.normalizeYmd((item['appointmentDate'] ?? '').toString()),
                   });
                   continue;
                 }
@@ -695,6 +863,7 @@ class StorageService extends ChangeNotifier {
       }
       await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients, pendingStatusUpdates);
+      await _applySavedAppointmentDateOverrides(_patients, pendingDateUpdates);
 
       if (appointmentsCloudOk) {
         final prevAppointments = List<Appointment>.from(_appointments);
@@ -1272,6 +1441,145 @@ class StorageService extends ChangeNotifier {
       visitId: visitId,
       visitStatus: status,
       visitDate: normDate,
+    );
+    return false;
+  }
+
+  /// Updates the explicit Appointment Date on a patient's visit (or latest visit) and syncs to Google Sheets.
+  Future<bool> updatePatientAppointmentDate({
+    required Patient patient,
+    String visitId = '',
+    String invoiceId = '',
+    String previousDate = '',
+    int visitIndex = -1,
+    required String appointmentDate,
+  }) async {
+    final normApptDate = ApiService.normalizeYmd(appointmentDate);
+    if (normApptDate.isEmpty) return false;
+    final normPrevDate = ApiService.normalizeYmd(previousDate);
+
+    final pIdx = _patients.indexWhere((p) =>
+        p.id == patient.id ||
+        ApiService.samePatientIdentity(p, name: patient.name, phone: patient.phone, opNumber: patient.opNumber));
+    if (pIdx >= 0) {
+      final pat = _patients[pIdx];
+      final visits = List<VisitRecord>.from(pat.visits);
+      int vIdx = -1;
+      if (visitId.isNotEmpty) {
+        vIdx = visits.indexWhere((v) => v.visitId == visitId);
+      }
+      if (vIdx < 0 && !ApiService.isPlaceholderInvoiceId(invoiceId)) {
+        vIdx = visits.indexWhere((v) => v.invoiceId == invoiceId);
+      }
+      if (vIdx < 0 && normPrevDate.isNotEmpty) {
+        vIdx = visits.indexWhere((v) {
+          final vd = ApiService.normalizeYmd(v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date);
+          return vd == normPrevDate || ApiService.normalizeYmd(v.date) == normPrevDate;
+        });
+      }
+      if (vIdx < 0 && visitIndex >= 0 && visitIndex < visits.length) {
+        vIdx = visitIndex;
+      }
+      if (vIdx < 0 && visits.isNotEmpty) {
+        vIdx = 0;
+      }
+      if (vIdx >= 0) {
+        visits[vIdx] = visits[vIdx].copyWith(appointmentDate: normApptDate);
+        _patients[pIdx] = pat.copyWith(visits: visits);
+      } else {
+        visits.insert(
+          0,
+          VisitRecord(
+            visitId: visitId,
+            date: normPrevDate.isNotEmpty ? normPrevDate : pat.registrationDate,
+            appointmentDate: normApptDate,
+            doctor: pat.doctor,
+            notes: '',
+            chiefComplaint: pat.diseaseHistory,
+            invoiceId: invoiceId,
+            status: 'Pending',
+            amount: pat.totalBilled,
+          ),
+        );
+        _patients[pIdx] = pat.copyWith(visits: visits, totalVisits: visits.length);
+      }
+      await _persist();
+      notifyListeners();
+    }
+
+    await _saveAppointmentDateOverride(
+      patient: patient,
+      visitId: visitId,
+      invoiceId: invoiceId,
+      previousDate: normPrevDate,
+      appointmentDate: normApptDate,
+    );
+
+    // Also update any matching pending intake visit record so it carries the updated appointmentDate
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_pending_intake_visits');
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is List) {
+          bool changed = false;
+          final updated = dec.map((rawItem) {
+            if (rawItem is! Map) return rawItem;
+            final item = Map<String, dynamic>.from(rawItem);
+            final iVid = (item['visitId'] ?? '').toString().trim();
+            final pMap = item['patient'] is Map ? Map<String, dynamic>.from(item['patient'] as Map) : <String, dynamic>{};
+            final samePat = ApiService.samePatientIdentity(
+              patient,
+              name: (pMap['name'] ?? '').toString(),
+              phone: (pMap['phone'] ?? '').toString(),
+              opNumber: (pMap['opNumber'] ?? '').toString(),
+            );
+            final matchByVid = visitId.isNotEmpty && iVid.isNotEmpty && iVid == visitId;
+            final matchByPat = visitId.isEmpty && samePat;
+            if ((matchByVid || matchByPat) && item['visit'] is Map) {
+              final vMap = Map<String, dynamic>.from(item['visit'] as Map);
+              vMap['appointmentDate'] = normApptDate;
+              item['visit'] = vMap;
+              changed = true;
+            }
+            return item;
+          }).toList();
+          if (changed) {
+            await prefs.setString('manjaly_pending_intake_visits', jsonEncode(updated));
+          }
+        }
+      }
+    } catch (_) {}
+
+    final res = await ApiService.updatePatientAppointmentDateOnline(
+      visitId: visitId,
+      invoiceNo: invoiceId,
+      opNumber: patient.opNumber,
+      phone: patient.phone,
+      fullName: patient.name,
+      previousDate: normPrevDate,
+      appointmentDate: normApptDate,
+    );
+    if (res != null && res['status'] == 'success') {
+      return res['updated'] != false;
+    }
+    await queuePendingRegistration(
+      patient,
+      invoiceId.isNotEmpty
+          ? Invoice(
+              id: invoiceId,
+              patientName: patient.name,
+              phone: patient.phone,
+              doctor: patient.doctor,
+              date: patient.registrationDate,
+              totalAmount: 0,
+              paymentMode: 'Cash',
+            )
+          : null,
+      action: 'updatePatientAppointmentDate',
+      visitId: visitId,
+      visitDate: normPrevDate,
+      appointmentDate: normApptDate,
     );
     return false;
   }

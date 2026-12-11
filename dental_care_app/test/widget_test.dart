@@ -1229,5 +1229,266 @@ void main() {
       expect(savedPat.visits.firstWhere((v) => v.visitId == 'VIS-REV-2').status, 'Pending');
       expect(savedPat.visits.firstWhere((v) => v.visitId == 'VIS-REV-1').status, 'Removed');
     });
+
+    testWidgets('DoctorScreen filters and groups patient cards by Appointment Date (Today vs Tomorrow)', (WidgetTester tester) async {
+      String ymd(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final todayStr = ymd(now);
+      final tomorrowStr = ymd(now.add(const Duration(days: 1)));
+
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-APPT-TMW',
+          opNumber: 'OP-971',
+          name: 'Meera Tomorrow',
+          phone: '9845001122',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: todayStr,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-TMW-1',
+              date: todayStr,
+              appointmentDate: tomorrowStr,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Crown fitting',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+        await storage.savePatient(Patient(
+          id: 'PAT-APPT-TDY',
+          opNumber: 'OP-972',
+          name: 'Arun Today',
+          phone: '9845003344',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: todayStr,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-TDY-1',
+              date: todayStr,
+              appointmentDate: todayStr,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Toothache',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Meera Tomorrow'), findsOneWidget);
+      expect(find.text('Arun Today'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 320));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Tomorrow'));
+      await tester.tap(find.text('Tomorrow'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Meera Tomorrow'), findsOneWidget);
+      expect(find.text('Arun Today'), findsNothing);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, 300));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Today'));
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Arun Today'), findsOneWidget);
+      expect(find.text('Meera Tomorrow'), findsNothing);
+    });
+
+    testWidgets('StorageService updatePatientAppointmentDate updates DoctorScreen grouping immediately', (WidgetTester tester) async {
+      String ymd(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final todayStr = ymd(now);
+      final tomorrowStr = ymd(now.add(const Duration(days: 1)));
+
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        final p = Patient(
+          id: 'PAT-UPD-APPT',
+          opNumber: 'OP-973',
+          name: 'Divya PostDate',
+          phone: '9845005566',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: todayStr,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-UPD-1',
+              date: todayStr,
+              appointmentDate: todayStr,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Follow up',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        );
+        await storage.savePatient(p);
+        await storage.updatePatientAppointmentDate(
+          patient: p,
+          visitId: 'VIS-UPD-1',
+          previousDate: todayStr,
+          appointmentDate: tomorrowStr,
+        );
+      });
+
+      expect(storage.patients.first.visits.first.appointmentDate, tomorrowStr);
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+
+      await tester.ensureVisible(find.text('Tomorrow'));
+      await tester.tap(find.text('Tomorrow'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Divya PostDate'), findsOneWidget);
+    });
+
+    testWidgets('RegistrationScreen shows important Appointment Date picker, post-save update dialog, and fits 360px mobile width', (WidgetTester tester) async {
+      String ymd(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final todayStr = ymd(now);
+      final tomorrowStr = ymd(now.add(const Duration(days: 1)));
+
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: RegistrationScreen(storage: storage)),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Appointment Date *'), findsWidgets);
+      expect(find.text('IMPORTANT'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Select Tomorrow appointment date before saving
+      await tester.ensureVisible(find.text('Tomorrow'));
+      await tester.tap(find.text('Tomorrow'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextFormField, 'Mobile Phone Number *'), '9876501234');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Patient Full Name *'), 'Rohan MobileTest');
+
+      final saveBtn = find.text('Save Patient Details');
+      await tester.scrollUntilVisible(saveBtn, 250, scrollable: find.byType(Scrollable).first);
+      await tester.tap(saveBtn);
+      await tester.runAsync(() async {
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      // Saved with tomorrow appointment date & confirmation dialog opens with post-save Appointment Date controls
+      expect(storage.patients.length, 1);
+      expect(storage.patients.first.visits.first.appointmentDate, tomorrowStr);
+      expect(find.text('Appointment Date (Important)'), findsOneWidget);
+
+      // Update appointment date directly from the post-save confirmation dialog to Today
+      final dialogTodayChip = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Today'),
+      );
+      await tester.ensureVisible(dialogTodayChip);
+      await tester.runAsync(() async {
+        await tester.tap(dialogTodayChip);
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      expect(storage.patients.first.visits.first.appointmentDate, todayStr);
+      expect(find.text('Appointment date updated to $todayStr for Doctor page.'), findsOneWidget);
+    });
+
+    testWidgets('DoctorScreen renders cleanly on 360px mobile width without layout overflow', (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(360, 740);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-MOB-1',
+          opNumber: 'OP-990',
+          name: 'Alexandar Subramanian Mobile',
+          phone: '9845009988',
+          age: 42,
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          drugAllergies: 'Amoxicillin',
+          registrationDate: '2026-12-11',
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-MOB-1',
+              date: '2026-12-11',
+              appointmentDate: '2026-12-12',
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Severe molar pain and sensitivity',
+              invoiceId: 'INV-990',
+              status: 'Invoice Generated',
+              amount: 1500,
+              balanceRemaining: 500,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Alexandar Subramanian Mobile'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

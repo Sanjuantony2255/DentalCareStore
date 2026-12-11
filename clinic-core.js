@@ -17,7 +17,8 @@
         appointments: 'dental_cached_appointments',
         pendingSync: 'dental_pending_sync',
         visitStatusOverrides: 'dental_visit_status_overrides',
-        pendingIntakes: 'dental_pending_intake_visits'
+        pendingIntakes: 'dental_pending_intake_visits',
+        appointmentDateOverrides: 'dental_appointment_date_overrides'
     };
 
     const CLINIC_TREATMENTS = [
@@ -565,7 +566,8 @@
             visitId: String(patientRecord.visitId || ('VIS-' + localDateYmd().replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000))).trim(),
             visitStatus: resolvedStatus,
             timestamp: patientRecord.timestamp || localTimestampStr(),
-            date: patientRecord.date || normalizeYmd(patientRecord.timestamp) || localDateYmd(),
+            date: patientRecord.appointmentDate || patientRecord.date || normalizeYmd(patientRecord.timestamp) || localDateYmd(),
+            appointmentDate: normalizeYmd(patientRecord.appointmentDate || patientRecord.date || patientRecord.registrationDate || patientRecord.timestamp) || localDateYmd(),
             fullName: patientRecord.fullName || patientRecord.name || '',
             phone: patientRecord.phone || '',
             address: patientRecord.address || patientRecord.email || '',
@@ -826,6 +828,7 @@
             const colDrive = findCol(headers, ['drive', 'url', 'link'], 16);
             const colVisitId = findCol(headers, ['visit id', 'visitid'], -1);
             const colVisitStatus = findCol(headers, ['visit status', 'status'], -1);
+            const colApptDate = findCol(headers, ['appointment date', 'appt date'], -1);
 
             const startIdx = hasHeader ? 1 : 0;
             for (let i = startIdx; i < rows.length; i++) {
@@ -873,11 +876,13 @@
                 const allergiesVal = colAllergies >= 0 ? safeCell(r, colAllergies) : '';
                 const chiefVal = colChief >= 0 ? safeCell(r, colChief) : '';
 
+                const apptDateVal = colApptDate >= 0 ? normalizeYmd(safeCell(r, colApptDate)) : '';
                 const visitObj = {
                     visitId: visitIdVal,
                     visitStatus: visitStatusVal,
                     timestamp: ts || safeCell(r, colLastVisit) || '',
-                    date: normalizeYmd(ts) || normalizeYmd(safeCell(r, colLastVisit)) || '',
+                    date: apptDateVal || normalizeYmd(ts) || normalizeYmd(safeCell(r, colLastVisit)) || '',
+                    appointmentDate: apptDateVal || normalizeYmd(ts) || normalizeYmd(safeCell(r, colLastVisit)) || '',
                     fullName: name,
                     phone: phone,
                     email: email || resolvedAddr,
@@ -1076,11 +1081,13 @@
                     v.visitStatus || v.status || ((vTot <= 0 && (!vHasValidInv || !vTreatText)) ? 'Pending' : 'Completed')
                 ).trim();
 
+                const apptDateResolved = normalizeYmd(v.appointmentDate || v.date || v.timestamp) || vDate;
                 const cleanVisit = {
                     visitId: vIdStr,
                     visitStatus: vStatusResolved,
                     timestamp: v.timestamp || v.date || target.latestVisit || '',
-                    date: vDate,
+                    date: apptDateResolved || vDate,
+                    appointmentDate: apptDateResolved,
                     fullName: target.fullName,
                     phone: target.phone,
                     address: v.address || target.address || '',
@@ -1125,6 +1132,7 @@
                     if ((!existingV.customCharges || !existingV.customCharges.length) && cleanVisit.customCharges.length) existingV.customCharges = cleanVisit.customCharges;
                     if (!existingV.driveFileUrl && cleanVisit.driveFileUrl) existingV.driveFileUrl = cleanVisit.driveFileUrl;
                     if (!existingV.opNumber && cleanVisit.opNumber) existingV.opNumber = cleanVisit.opNumber;
+                    if (!existingV.appointmentDate && cleanVisit.appointmentDate) existingV.appointmentDate = cleanVisit.appointmentDate;
                     if (cleanVisit.totalAmount > 0 && !existingV.totalAmount) existingV.totalAmount = cleanVisit.totalAmount;
                     if (cleanVisit.advancePayment > 0 && !existingV.advancePayment) existingV.advancePayment = cleanVisit.advancePayment;
                     if (cleanVisit.balanceRemaining > 0 && !existingV.balanceRemaining) existingV.balanceRemaining = cleanVisit.balanceRemaining;
@@ -1336,10 +1344,11 @@
         if (!visitEntry) return;
         const list = readJsonStorage(STORAGE_KEYS.pendingIntakes, []);
         const vid = String(visitEntry.visitId || '').trim();
-        const normDate = normalizeYmd(visitEntry.date || visitEntry.timestamp) || localDateYmd();
+        const normDate = normalizeYmd(visitEntry.appointmentDate || visitEntry.date || visitEntry.timestamp) || localDateYmd();
         const entry = {
             visitId: vid,
             date: normDate,
+            appointmentDate: normDate,
             timestamp: visitEntry.timestamp || localTimestampStr(),
             opNumber: String(visitEntry.opNumber || '').trim(),
             fullName: String(visitEntry.fullName || '').trim(),
@@ -1410,7 +1419,8 @@
                     visitId: piVid,
                     visitStatus: 'Pending',
                     timestamp: pi.timestamp || piDate,
-                    date: piDate,
+                    date: pi.appointmentDate || piDate,
+                    appointmentDate: pi.appointmentDate || piDate,
                     fullName: pi.fullName,
                     phone: pi.phone,
                     address: pi.address || pi.email || '',
@@ -1500,7 +1510,8 @@
                     visitId: piVid,
                     visitStatus: 'Pending',
                     timestamp: pi.timestamp || piDate,
-                    date: piDate,
+                    date: pi.appointmentDate || piDate,
+                    appointmentDate: pi.appointmentDate || piDate,
                     fullName: pat.fullName || pi.fullName,
                     phone: pat.phone || pi.phone,
                     address: pat.address || pi.address || '',
@@ -1599,15 +1610,80 @@
         });
     }
 
+    function saveAppointmentDateOverride(override) {
+        if (!override || !override.appointmentDate) return;
+        const list = readJsonStorage(STORAGE_KEYS.appointmentDateOverrides, []);
+        const normAppt = normalizeYmd(override.appointmentDate);
+        if (!normAppt) return;
+        const entry = {
+            visitId: String(override.visitId || '').trim(),
+            invoiceNo: !isPlaceholderInvKey(cleanInvKey(override.invoiceNo || '')) ? String(override.invoiceNo || '').trim() : '',
+            opNumber: String(override.opNumber || '').trim(),
+            phone: String(override.phone || '').trim(),
+            fullName: String(override.fullName || '').trim(),
+            previousDate: normalizeYmd(override.previousDate || ''),
+            appointmentDate: normAppt,
+            updatedAt: Date.now()
+        };
+        const idx = list.findIndex(item => {
+            if (entry.visitId && item.visitId && item.visitId === entry.visitId) return true;
+            const itemInv = cleanInvKey(item.invoiceNo || '');
+            if (entry.invoiceNo && !isPlaceholderInvKey(itemInv) && itemInv === cleanInvKey(entry.invoiceNo)) return true;
+            return samePatientIdentity(item, entry) && (!entry.previousDate || !item.previousDate || item.previousDate === entry.previousDate);
+        });
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        writeJsonStorage(STORAGE_KEYS.appointmentDateOverrides, list.slice(-300));
+    }
+
+    function applyAppointmentDateOverrides(patients, extraUpdates = []) {
+        if (!Array.isArray(patients) || patients.length === 0) return;
+        const saved = readJsonStorage(STORAGE_KEYS.appointmentDateOverrides, []);
+        const all = [
+            ...(Array.isArray(saved) ? saved : []),
+            ...(Array.isArray(extraUpdates) ? extraUpdates : [])
+        ];
+        all.forEach(ov => {
+            if (!ov) return;
+            const targetAppt = normalizeYmd(ov.appointmentDate || '');
+            if (!targetAppt) return;
+            const pIdx = patients.findIndex(p => samePatientIdentity(p, ov));
+            if (pIdx < 0) return;
+            const pat = patients[pIdx];
+            const visits = Array.isArray(pat.visits) ? [...pat.visits] : [];
+            const targetInvKey = cleanInvKey(ov.invoiceNo || '');
+            const prevDate = normalizeYmd(ov.previousDate || '');
+            let vIdx = -1;
+            if (ov.visitId) vIdx = visits.findIndex(v => v.visitId === ov.visitId);
+            if (vIdx < 0 && !isPlaceholderInvKey(targetInvKey)) {
+                vIdx = visits.findIndex(v => cleanInvKey(v.invoiceNo) === targetInvKey);
+            }
+            if (vIdx < 0 && prevDate) {
+                vIdx = visits.findIndex(v => !v.visitId && normalizeYmd(v.appointmentDate || v.date || v.timestamp) === prevDate);
+            }
+            if (vIdx >= 0) {
+                visits[vIdx] = {
+                    ...visits[vIdx],
+                    appointmentDate: targetAppt,
+                    date: targetAppt,
+                    lastVisitDate: targetAppt
+                };
+                pat.visits = visits;
+            }
+        });
+    }
+
     function queuePendingRegistration(payload) {
         if (!payload) return;
         const list = readJsonStorage(STORAGE_KEYS.pendingSync, []);
         const key = (payload.action === 'updatePatientVisitStatus' ? `status_${payload.visitId || payload.invoiceNo || payload.opNumber || payload.phone}` : '') ||
+            (payload.action === 'updatePatientAppointmentDate' ? `appt_${payload.visitId || payload.invoiceNo || payload.opNumber || payload.phone}` : '') ||
             payload.visitId ||
             cleanInvKey(payload.invoiceNo || '') ||
             `${payload.fullName || ''}_${payload.phone || ''}_${payload.timestamp || ''}`;
         const idx = list.findIndex(item => {
             const k = (item.action === 'updatePatientVisitStatus' ? `status_${item.visitId || item.invoiceNo || item.opNumber || item.phone}` : '') ||
+                (item.action === 'updatePatientAppointmentDate' ? `appt_${item.visitId || item.invoiceNo || item.opNumber || item.phone}` : '') ||
                 item.visitId ||
                 cleanInvKey(item.invoiceNo || '') ||
                 `${item.fullName || ''}_${item.phone || ''}_${item.timestamp || ''}`;
@@ -1634,7 +1710,7 @@
                 try { json = JSON.parse(txt); } catch (_) {}
                 if (json && json.status === 'success') {
                     const retInv = json.invoice || {};
-                    if (item.action !== 'updatePatientVisitStatus') {
+                    if (item.action !== 'updatePatientVisitStatus' && item.action !== 'updatePatientAppointmentDate') {
                         const retOp = retInv.opNumber || json.opNumber || item.opNumber;
                         const hasInv = Boolean(retInv.invoiceNo) && !item.staffIntakeOnly;
                         if (retOp) {
@@ -1732,7 +1808,7 @@
             // Include only unsynced pending offline registrations when cloud is reachable;
             // otherwise fall back to full local cache so sheet edits/deletions reflect cleanly.
             const pendingPatients = Array.isArray(pendingList)
-                ? pendingList.filter(p => p && p.action !== 'updatePatientVisitStatus')
+                ? pendingList.filter(p => p && p.action !== 'updatePatientVisitStatus' && p.action !== 'updatePatientAppointmentDate')
                 : [];
             const pendingInvoices = pendingPatients
                 .filter(p => !p.staffIntakeOnly && (parseNum(p.totalAmount) > 0 || p.invoiceNo))
@@ -1743,8 +1819,12 @@
             const baseInvoices = invoicesCloudOk ? [...cloudInvoices, ...pendingInvoices] : [...localInvoices];
             const merged = enrichPatientsAndInvoices(basePatients, baseInvoices);
 
-            // Preserve newly registered / revisited Pending intake visits, then apply doctor status overrides
+            // Preserve newly registered / revisited Pending intake visits, then apply appointment dates and doctor status overrides
             applyPendingIntakeVisits(merged.patients);
+            const pendingDateUpdates = Array.isArray(pendingList)
+                ? pendingList.filter(p => p && p.action === 'updatePatientAppointmentDate')
+                : [];
+            applyAppointmentDateOverrides(merged.patients, pendingDateUpdates);
             const pendingStatusUpdates = Array.isArray(pendingList)
                 ? pendingList.filter(p => p && p.action === 'updatePatientVisitStatus')
                 : [];
@@ -1793,8 +1873,12 @@
         const pendingStatusUpdates = Array.isArray(pendingList)
             ? pendingList.filter(p => p && p.action === 'updatePatientVisitStatus')
             : [];
+        const pendingDateUpdates = Array.isArray(pendingList)
+            ? pendingList.filter(p => p && p.action === 'updatePatientAppointmentDate')
+            : [];
         const merged = enrichPatientsAndInvoices([...localPatients], [...localInvoices]);
         applyPendingIntakeVisits(merged.patients);
+        applyAppointmentDateOverrides(merged.patients, pendingDateUpdates);
         applyVisitStatusOverrides(merged.patients, pendingStatusUpdates);
         return {
             patients: merged.patients,
@@ -2304,11 +2388,11 @@ Thank you for choosing Manjaly Dental Care!
             }
             if (vIdx < 0 && normVisitDate) {
                 vIdx = visits.findIndex(v => {
-                    const vd = normalizeYmd(v.date || v.timestamp);
+                    const vd = normalizeYmd(v.appointmentDate || v.date || v.timestamp);
                     return vd === normVisitDate && visitStatusPriority(v.visitStatus) < visitStatusPriority(visitStatus);
                 });
                 if (vIdx < 0) {
-                    vIdx = visits.findIndex(v => normalizeYmd(v.date || v.timestamp) === normVisitDate);
+                    vIdx = visits.findIndex(v => normalizeYmd(v.appointmentDate || v.date || v.timestamp) === normVisitDate);
                 }
             }
             if (vIdx < 0 && typeof visitIndex === 'number' && visitIndex >= 0 && visitIndex < visits.length) {
@@ -2386,6 +2470,106 @@ Thank you for choosing Manjaly Dental Care!
         return { ok: true, synced: false, visitStatus };
     }
 
+    async function updatePatientAppointmentDate({
+        visitId = '',
+        invoiceNo = '',
+        opNumber = '',
+        phone = '',
+        fullName = '',
+        previousDate = '',
+        appointmentDate = ''
+    } = {}) {
+        const normAppt = normalizeYmd(appointmentDate);
+        const normPrev = normalizeYmd(previousDate);
+        if (!normAppt) return { ok: false, synced: false, appointmentDate: '' };
+
+        const patients = readJsonStorage(STORAGE_KEYS.patients, []);
+        const targetInvKey = cleanInvKey(invoiceNo);
+        const idx = patients.findIndex(p => samePatientIdentity(p, { opNumber, phone, fullName }));
+        if (idx >= 0) {
+            const pat = patients[idx];
+            const visits = Array.isArray(pat.visits) ? [...pat.visits] : [];
+            let vIdx = -1;
+            if (visitId) vIdx = visits.findIndex(v => v.visitId === visitId);
+            if (vIdx < 0 && !isPlaceholderInvKey(targetInvKey)) {
+                vIdx = visits.findIndex(v => cleanInvKey(v.invoiceNo) === targetInvKey);
+            }
+            if (vIdx < 0 && normPrev) {
+                vIdx = visits.findIndex(v => normalizeYmd(v.appointmentDate || v.date || v.timestamp) === normPrev);
+            }
+            if (vIdx < 0 && visits.length > 0) vIdx = 0;
+            if (vIdx >= 0) {
+                visits[vIdx] = {
+                    ...visits[vIdx],
+                    appointmentDate: normAppt,
+                    date: normAppt,
+                    lastVisitDate: normAppt
+                };
+                pat.visits = visits;
+                patients[idx] = pat;
+                writeJsonStorage(STORAGE_KEYS.patients, patients.slice(0, 300));
+            }
+        }
+
+        // Update matching pending intake visit if present
+        const intakes = readJsonStorage(STORAGE_KEYS.pendingIntakes, []);
+        if (Array.isArray(intakes) && intakes.length > 0) {
+            let changedIntake = false;
+            const updatedIntakes = intakes.map(it => {
+                if (!it) return it;
+                const matchVid = visitId && it.visitId && it.visitId === visitId;
+                const matchIdentity = samePatientIdentity(it, { opNumber, phone, fullName }) &&
+                    (!normPrev || normalizeYmd(it.appointmentDate || it.date) === normPrev);
+                if (matchVid || matchIdentity) {
+                    changedIntake = true;
+                    return { ...it, date: normAppt, appointmentDate: normAppt };
+                }
+                return it;
+            });
+            if (changedIntake) writeJsonStorage(STORAGE_KEYS.pendingIntakes, updatedIntakes);
+        }
+
+        saveAppointmentDateOverride({
+            visitId,
+            invoiceNo,
+            opNumber,
+            phone,
+            fullName,
+            previousDate: normPrev,
+            appointmentDate: normAppt
+        });
+        _lastSyncData = null;
+        _lastSyncAt = 0;
+
+        const payload = {
+            action: 'updatePatientAppointmentDate',
+            visitId,
+            invoiceNo: !isPlaceholderInvKey(targetInvKey) ? invoiceNo : '',
+            opNumber,
+            phone,
+            fullName,
+            previousDate: normPrev,
+            appointmentDate: normAppt
+        };
+
+        try {
+            const res = await fetchWithTimeout(SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify(payload)
+            }, 12000);
+            const txt = await res.text();
+            let json = null;
+            try { json = JSON.parse(txt); } catch (_) {}
+            if (json && json.status === 'success') {
+                return { ok: true, synced: json.updated !== false, appointmentDate: normAppt };
+            }
+        } catch (_) {}
+
+        queuePendingRegistration(payload);
+        return { ok: true, synced: false, appointmentDate: normAppt };
+    }
+
     function clearAllLocalData() {
         writeJsonStorage(STORAGE_KEYS.patients, []);
         writeJsonStorage(STORAGE_KEYS.invoices, []);
@@ -2393,6 +2577,7 @@ Thank you for choosing Manjaly Dental Care!
         writeJsonStorage(STORAGE_KEYS.pendingSync, []);
         writeJsonStorage(STORAGE_KEYS.visitStatusOverrides, []);
         writeJsonStorage(STORAGE_KEYS.pendingIntakes, []);
+        writeJsonStorage(STORAGE_KEYS.appointmentDateOverrides, []);
         try {
             localStorage.removeItem('dental_recent_searches');
             localStorage.removeItem('dental_cached_patients_directory');
@@ -2402,6 +2587,7 @@ Thank you for choosing Manjaly Dental Care!
             localStorage.removeItem(STORAGE_KEYS.pendingSync);
             localStorage.removeItem(STORAGE_KEYS.visitStatusOverrides);
             localStorage.removeItem(STORAGE_KEYS.pendingIntakes);
+            localStorage.removeItem(STORAGE_KEYS.appointmentDateOverrides);
         } catch (_) {}
         _lastSyncData = { patients: [], invoices: [], appointments: [], fromCloud: true };
         _lastSyncAt = Date.now();
@@ -2570,6 +2756,7 @@ Thank you for choosing Manjaly Dental Care!
         saveInvoiceOnlineAndLocal,
         completePatientTreatment,
         updatePatientVisitStatus,
+        updatePatientAppointmentDate,
         clearAllLocalData,
         forceDeleteAllData,
         parsePatientsImportText,

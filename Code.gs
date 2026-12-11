@@ -264,7 +264,8 @@ function getVisitsSheet(ss) {
     'Invoice No',
     'Google Drive Invoice URL',
     'Visit ID',
-    'Visit Status'
+    'Visit Status',
+    'Appointment Date'
   ];
 
   if (sheet.getLastRow() === 0) {
@@ -506,7 +507,8 @@ function appendVisitRowMapped(sheet, data, headers) {
     else if (h.indexOf('allerg') !== -1 || h.indexOf('drug') !== -1) val = data.drugAllergies || '';
     else if (h.indexOf('chief') !== -1 || h.indexOf('complaint') !== -1) val = data.chiefComplaint || '';
     else if (h.indexOf('disease') !== -1) val = data.diseaseHistory || data.chiefComplaint || '';
-    else if (h.indexOf('last') !== -1 && h.indexOf('visit') !== -1) val = data.lastVisitDate || '';
+    else if (h.indexOf('appointment date') !== -1 || h.indexOf('appt date') !== -1) val = data.appointmentDate || data.date || data.lastVisitDate || '';
+    else if (h.indexOf('last') !== -1 && h.indexOf('visit') !== -1) val = data.lastVisitDate || data.appointmentDate || '';
     else if (h.indexOf('doctor') !== -1) val = data.doctorConsulted || '';
     else if (h.indexOf('treatment charge') !== -1 || h.indexOf('procedure charge') !== -1) val = (parseFloat(data.treatmentCharge) || 0).toFixed(2);
     else if (h.indexOf('treatment nos') !== -1 || h.indexOf('nos') !== -1) val = (data.treatmentNos || data.nos || 1).toString();
@@ -754,6 +756,11 @@ function doPost(e) {
       return handleUpdatePatientVisitStatus(ss, data);
     }
 
+    // 8f. Staff/Doctor sets or updates Appointment Date for a registered/revisited visit
+    if (action === 'updatePatientAppointmentDate') {
+      return handleUpdatePatientAppointmentDate(ss, data);
+    }
+
     // 9. Default: Patient Registration / Revisit & Billing
     return handlePatientRegistration(ss, data);
 
@@ -985,7 +992,8 @@ function handlePatientRegistration(ss, data) {
     treatmentNos: treatmentNos,
     treatmentRate: treatmentRate,
     customCharges: customCharges,
-    lastVisitDate: data.lastVisitDate || data.date || timestamp,
+    lastVisitDate: data.lastVisitDate || data.appointmentDate || data.date || timestamp,
+    appointmentDate: data.appointmentDate || data.date || data.registrationDate || (timestamp.indexOf(' ') !== -1 ? timestamp.split(' ')[0] : timestamp),
     doctorConsulted: docName,
     consultationCharge: consultation,
     xrayCharge: xray,
@@ -1001,7 +1009,7 @@ function handlePatientRegistration(ss, data) {
     'Timestamp', 'OP Number', 'Full Name', 'Phone', 'Email', 'DOB', 'Gender', 
     'Medical History', 'Drug Allergies', 'Chief Complaint', 'Disease History', 'Treatment', 'Treatment Charge', 'Treatment Nos', 'Treatment Rate', 'Custom Charges', 'Last Visit Date', 'Doctor Consulted',
     'Consultation Charge', 'X-Ray Charge', 'Pharmacy Charge', 'Total Amount', 
-    'Payment Mode', 'Invoice No', 'Google Drive Invoice URL', 'Visit ID', 'Visit Status'
+    'Payment Mode', 'Invoice No', 'Google Drive Invoice URL', 'Visit ID', 'Visit Status', 'Appointment Date'
   ]);
 
   // If there is also a distinct Patients sheet separate from visitsSheet, keep it in sync
@@ -1011,7 +1019,7 @@ function handlePatientRegistration(ss, data) {
         'Timestamp', 'OP Number', 'Full Name', 'Phone', 'Email', 'DOB', 'Gender', 
         'Medical History', 'Drug Allergies', 'Chief Complaint', 'Disease History', 'Last Visit Date', 'Doctor Consulted',
         'Consultation Charge', 'X-Ray Charge', 'Pharmacy Charge', 'Total Amount', 
-        'Payment Mode', 'Invoice No', 'Google Drive Invoice URL', 'Visit ID', 'Visit Status'
+        'Payment Mode', 'Invoice No', 'Google Drive Invoice URL', 'Visit ID', 'Visit Status', 'Appointment Date'
       ]);
     } catch (pErr) {
       Logger.log("Patients sheet sync notice: " + pErr.toString());
@@ -1108,6 +1116,13 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
       headersLower.push('visit status');
       colStatus = headersLower.length - 1;
     }
+    var colApptDate = getHeaderColumnIndex(headersLower, ['appointment date', 'appt date'], [], -1);
+    if (colApptDate === -1 && patchFields.appointmentDate !== undefined) {
+      var nextApptCol = Math.max(sh.getLastColumn(), headersLower.length) + 1;
+      sh.getRange(1, nextApptCol).setValue('Appointment Date').setFontWeight('bold').setBackground('#0d9488').setFontColor('#ffffff');
+      headersLower.push('appointment date');
+      colApptDate = headersLower.length - 1;
+    }
     var colInv = getHeaderColumnIndex(headersLower, ['invoice no', 'invoice number', 'invoice'], ['drive', 'url', 'file'], -1);
     var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
     var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], -1);
@@ -1178,6 +1193,12 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
         sh.getRange(foundRowIdx, c + 1).setValue(patchFields.visitId);
       } else if (patchFields.visitStatus !== undefined && (h.indexOf('visit status') !== -1 || h === 'status')) {
         sh.getRange(foundRowIdx, c + 1).setValue(patchFields.visitStatus);
+      } else if (patchFields.appointmentDate !== undefined && (h.indexOf('appointment date') !== -1 || h.indexOf('appt date') !== -1)) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.appointmentDate);
+      } else if (patchFields.lastVisitDate !== undefined && h.indexOf('last') !== -1 && h.indexOf('visit') !== -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.lastVisitDate);
+      } else if (patchFields.timestamp !== undefined && h.indexOf('time') !== -1) {
+        sh.getRange(foundRowIdx, c + 1).setValue(patchFields.timestamp);
       } else if (patchFields.doctorConsulted !== undefined && h.indexOf('doctor') !== -1) {
         sh.getRange(foundRowIdx, c + 1).setValue(patchFields.doctorConsulted);
       } else if (patchFields.chiefComplaint !== undefined && (h.indexOf('chief') !== -1 || h.indexOf('complaint') !== -1)) {
@@ -1420,6 +1441,41 @@ function handleUpdatePatientVisitStatus(ss, data) {
     updated: updated,
     visitStatus: visitStatus,
     message: updated ? ('Visit marked as ' + visitStatus) : 'Updated locally'
+  });
+}
+
+/**
+ * Staff or Doctor sets/updates Appointment Date for a registered or revisited visit
+ */
+function handleUpdatePatientAppointmentDate(ss, data) {
+  var apptDate = (data.appointmentDate || data.date || '').toString().trim();
+  if (!apptDate) {
+    return createJsonResponse({ status: 'error', message: 'Appointment date is required.' });
+  }
+  var patch = {
+    appointmentDate: apptDate,
+    lastVisitDate: apptDate
+  };
+  if (data.timestamp) {
+    patch.timestamp = data.timestamp;
+  }
+  var updated = updateVisitRowInSheets(
+    ss,
+    {
+      visitId: data.visitId || '',
+      invoiceNo: data.invoiceNo || '',
+      opNumber: data.opNumber || '',
+      phone: data.phone || '',
+      fullName: data.fullName || data.patientName || data.name || '',
+      visitDate: data.previousDate || data.visitDate || ''
+    },
+    patch
+  );
+  return createJsonResponse({
+    status: 'success',
+    updated: updated,
+    appointmentDate: apptDate,
+    message: updated ? ('Appointment date updated to ' + apptDate) : 'Updated locally'
   });
 }
 
@@ -2246,6 +2302,7 @@ function handleSearchPatient(ss, params) {
     var colDisease = getHeaderColumnIndex(headersLower, ['disease'], [], 7);
     var colVisitId = getHeaderColumnIndex(headersLower, ['visit id', 'visitid'], [], -1);
     var colVisitStatus = getHeaderColumnIndex(headersLower, ['visit status', 'status'], [], -1);
+    var colApptDate = getHeaderColumnIndex(headersLower, ['appointment date', 'appt date'], [], -1);
     var colLastVisit = getHeaderColumnIndex(headersLower, ['last visit', 'lastvisit'], [], 8);
     var colDoctor = getHeaderColumnIndex(headersLower, ['doctor', 'consulted', 'dentist'], ['charge', 'fee', 'amount'], 9);
     var colTreatment = getHeaderColumnIndex(headersLower, ['treatment name', 'treatment procedure', 'treatment'], ['charge', 'rate', 'cost', 'fee', 'amount', 'nos'], -1);
@@ -2374,6 +2431,7 @@ function handleSearchPatient(ss, params) {
           treatmentNos: tNos,
           treatmentRate: tRate,
           customCharges: parsedCustomList,
+          appointmentDate: colApptDate >= 0 ? getRowVal(row, colApptDate) : '',
           lastVisitDate: getRowVal(row, colLastVisit),
           doctorConsulted: docVal,
           consultationCharge: consult,
@@ -2741,6 +2799,7 @@ function handleGetPatients(ss) {
       var colDisease = getHeaderColumnIndex(headersLower, ['disease', 'complaint', 'treatment', 'procedure'], [], 7);
       var colVisitId = getHeaderColumnIndex(headersLower, ['visit id', 'visitid'], [], -1);
       var colVisitStatus = getHeaderColumnIndex(headersLower, ['visit status', 'status'], [], -1);
+      var colApptDate = getHeaderColumnIndex(headersLower, ['appointment date', 'appt date'], [], -1);
       var colLastVisit = getHeaderColumnIndex(headersLower, ['last visit', 'lastvisit', 'visit date', 'date'], [], 8);
       var colDoctor = getHeaderColumnIndex(headersLower, ['doctor', 'consulted', 'dentist'], ['charge', 'fee', 'amount'], 9);
       var colTreatment = getHeaderColumnIndex(headersLower, ['treatment name', 'treatment procedure', 'treatment'], ['charge', 'rate', 'cost', 'fee', 'amount', 'nos'], -1);
@@ -2857,6 +2916,7 @@ function handleGetPatients(ss) {
           treatmentNos: tNos,
           treatmentRate: tRate,
           customCharges: parsedCustomList,
+          appointmentDate: colApptDate >= 0 ? getRowVal(row, colApptDate) : '',
           lastVisitDate: getRowVal(row, colLastVisit),
           consultationCharge: consult,
           xrayCharge: xray,

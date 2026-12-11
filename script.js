@@ -29,6 +29,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const successBannerSubtitle = document.getElementById('successBannerSubtitle');
     const successDetailsChips = document.getElementById('successDetailsChips');
     const bannerNewPatientBtn = document.getElementById('bannerNewPatientBtn');
+    const bannerApptDateInput = document.getElementById('bannerApptDateInput');
+    const bannerApptDatePreview = document.getElementById('bannerApptDatePreview');
+    const bannerApptTodayBtn = document.getElementById('bannerApptTodayBtn');
+    const bannerApptTomorrowBtn = document.getElementById('bannerApptTomorrowBtn');
+    const bannerSaveApptDateBtn = document.getElementById('bannerSaveApptDateBtn');
+    const formApptTodayBtn = document.getElementById('formApptTodayBtn');
+    const formApptTomorrowBtn = document.getElementById('formApptTomorrowBtn');
 
     // Personal & Intake Elements
     const fullNameInput = document.getElementById('fullName');
@@ -60,12 +67,44 @@ document.addEventListener('DOMContentLoaded', () => {
     const doctorConsultedInput = document.getElementById('doctorConsulted');
     const doctorConsultedGroup = document.getElementById('doctorConsultedGroup');
 
-    // Default registration date to local today
+    // Default appointment date to local today & wire Today / Tomorrow quick chips
+    function getOffsetDateYmd(daysOffset) {
+        const d = new Date();
+        d.setDate(d.getDate() + daysOffset);
+        return C.localDateYmd(d);
+    }
+
+    function syncFormApptChips() {
+        if (!registrationDateInput) return;
+        const val = registrationDateInput.value;
+        const today = getOffsetDateYmd(0);
+        const tomorrow = getOffsetDateYmd(1);
+        if (formApptTodayBtn) formApptTodayBtn.classList.toggle('active', val === today);
+        if (formApptTomorrowBtn) formApptTomorrowBtn.classList.toggle('active', val === tomorrow);
+    }
+
     if (registrationDateInput && !registrationDateInput.value) {
-        registrationDateInput.value = C.localDateYmd();
+        registrationDateInput.value = getOffsetDateYmd(0);
+    }
+    syncFormApptChips();
+    if (registrationDateInput) {
+        registrationDateInput.addEventListener('change', syncFormApptChips);
+    }
+    if (formApptTodayBtn && registrationDateInput) {
+        formApptTodayBtn.addEventListener('click', () => {
+            registrationDateInput.value = getOffsetDateYmd(0);
+            syncFormApptChips();
+        });
+    }
+    if (formApptTomorrowBtn && registrationDateInput) {
+        formApptTomorrowBtn.addEventListener('click', () => {
+            registrationDateInput.value = getOffsetDateYmd(1);
+            syncFormApptChips();
+        });
     }
 
     let isRevisitMode = false;
+    let lastSavedPatientPayload = null;
     let cachedDirectoryPatients = C.getCachedSnapshot().patients || [];
 
     // Preload cloud directory in background so revisit picker & OP lookup are instant
@@ -656,15 +695,27 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (_) {}
 
     // 6. Success Banner
+    function syncBannerApptPreview(dateYmd) {
+        const norm = C.normalizeYmd(dateYmd) || C.localDateYmd();
+        if (bannerApptDateInput) bannerApptDateInput.value = norm;
+        if (bannerApptDatePreview) bannerApptDatePreview.textContent = C.formatDisplayDate(norm);
+        const today = getOffsetDateYmd(0);
+        const tomorrow = getOffsetDateYmd(1);
+        if (bannerApptTodayBtn) bannerApptTodayBtn.classList.toggle('active', norm === today);
+        if (bannerApptTomorrowBtn) bannerApptTomorrowBtn.classList.toggle('active', norm === tomorrow);
+    }
+
     function showSuccessBanner(patientData, synced) {
         if (!formSuccessBanner) return;
+        lastSavedPatientPayload = { ...patientData };
+        const apptDateVal = patientData.appointmentDate || patientData.date || C.localDateYmd();
         if (successBannerTitle) {
             successBannerTitle.textContent = `Patient ${patientData.fullName} Details Saved!`;
         }
         if (successBannerSubtitle) {
             successBannerSubtitle.textContent = synced
-                ? `Saved locally & synced to Google Sheets. Patient is now queued on the Doctor Treatments page.`
-                : `Saved locally & queued for the Doctor! Cloud sync will complete automatically when connected.`;
+                ? `Saved locally & synced to Google Sheets. Patient is queued on the Doctor page for ${C.formatDisplayDate(apptDateVal)}.`
+                : `Saved locally & queued for the Doctor for ${C.formatDisplayDate(apptDateVal)}! Cloud sync will complete automatically when connected.`;
         }
         if (successDetailsChips) {
             successDetailsChips.innerHTML = `
@@ -672,12 +723,70 @@ document.addEventListener('DOMContentLoaded', () => {
                 <div class="success-chip"><strong>OP No:</strong> ${C.escapeHtml(patientData.opNumber || 'N/A')}</div>
                 <div class="success-chip"><strong>Phone:</strong> ${C.escapeHtml(patientData.phone)}</div>
                 <div class="success-chip"><strong>Doctor:</strong> ${C.escapeHtml(patientData.doctorConsulted || 'Attending Doctor')}</div>
+                <div class="success-chip" id="bannerApptChip" style="background:#ccfbf1;color:#0f766e;border-color:#5eead4;"><strong>📅 Appointment:</strong> ${C.escapeHtml(C.formatDisplayDate(apptDateVal))}</div>
                 ${patientData.chiefComplaint ? `<div class="success-chip"><strong>Complaint:</strong> ${C.escapeHtml(patientData.chiefComplaint)}</div>` : ''}
                 <div class="success-chip" style="background:#fef3c7;color:#92400e;border-color:#fde68a;"><strong>Status:</strong> ⏳ Pending Doctor Treatment</div>
             `;
         }
+        syncBannerApptPreview(apptDateVal);
         formSuccessBanner.classList.add('active');
         formSuccessBanner.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    async function applyBannerAppointmentDate(newYmd) {
+        const norm = C.normalizeYmd(newYmd);
+        if (!norm || !lastSavedPatientPayload) return;
+        const prevDate = lastSavedPatientPayload.appointmentDate || lastSavedPatientPayload.date || '';
+        lastSavedPatientPayload.appointmentDate = norm;
+        lastSavedPatientPayload.date = norm;
+        syncBannerApptPreview(norm);
+        const chipEl = document.getElementById('bannerApptChip');
+        if (chipEl) {
+            chipEl.innerHTML = `<strong>📅 Appointment:</strong> ${C.escapeHtml(C.formatDisplayDate(norm))}`;
+        }
+        if (bannerSaveApptDateBtn) {
+            bannerSaveApptDateBtn.disabled = true;
+            bannerSaveApptDateBtn.textContent = 'Updating...';
+        }
+        try {
+            const res = await C.updatePatientAppointmentDate({
+                visitId: lastSavedPatientPayload.visitId || '',
+                invoiceNo: lastSavedPatientPayload.invoiceNo || '',
+                opNumber: lastSavedPatientPayload.opNumber || '',
+                phone: lastSavedPatientPayload.phone || '',
+                fullName: lastSavedPatientPayload.fullName || '',
+                previousDate: prevDate,
+                appointmentDate: norm
+            });
+            cachedDirectoryPatients = C.getCachedSnapshot().patients || cachedDirectoryPatients;
+            showToast(
+                'Appointment Date Set 📅',
+                `${lastSavedPatientPayload.fullName} scheduled for ${C.formatDisplayDate(norm)} on Doctor page${res.synced ? ' & synced' : ''}.`,
+                'success'
+            );
+        } finally {
+            if (bannerSaveApptDateBtn) {
+                bannerSaveApptDateBtn.disabled = false;
+                bannerSaveApptDateBtn.innerHTML = '<span>✓</span> Update Appointment Date';
+            }
+        }
+    }
+
+    if (bannerApptTodayBtn) {
+        bannerApptTodayBtn.addEventListener('click', () => applyBannerAppointmentDate(getOffsetDateYmd(0)));
+    }
+    if (bannerApptTomorrowBtn) {
+        bannerApptTomorrowBtn.addEventListener('click', () => applyBannerAppointmentDate(getOffsetDateYmd(1)));
+    }
+    if (bannerApptDateInput) {
+        bannerApptDateInput.addEventListener('change', () => {
+            if (bannerApptDateInput.value) syncBannerApptPreview(bannerApptDateInput.value);
+        });
+    }
+    if (bannerSaveApptDateBtn && bannerApptDateInput) {
+        bannerSaveApptDateBtn.addEventListener('click', () => {
+            if (bannerApptDateInput.value) applyBannerAppointmentDate(bannerApptDateInput.value);
+        });
     }
 
     function resetRegistrationForm() {
@@ -687,6 +796,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (drugAllergiesInput) drugAllergiesInput.value = '';
         if (chiefComplaintInput) chiefComplaintInput.value = '';
         if (registrationDateInput) registrationDateInput.value = C.localDateYmd();
+        syncFormApptChips();
         clearAlreadyRegisteredValidation();
         if (manualOpToggle) manualOpToggle.checked = false;
         if (manualOpHint) manualOpHint.textContent = 'Unlocked — enter OP Number or leave blank to auto-assign';
@@ -724,6 +834,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const selectedDate = (data.registrationDate || (registrationDateInput ? registrationDateInput.value : '')).trim() || C.localDateYmd(now);
         data.timestamp = `${selectedDate} ${timePart}`;
         data.date = selectedDate;
+        data.appointmentDate = selectedDate;
+        data.lastVisitDate = selectedDate;
         data.registrationDate = selectedDate;
 
         const datePrefix = selectedDate.replace(/-/g, '');

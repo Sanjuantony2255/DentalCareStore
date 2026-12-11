@@ -43,7 +43,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
   final _searchCtrl = TextEditingController();
   final _manualDoctorFilterCtrl = TextEditingController();
   String _statusFilter = 'All'; // 'All', 'Pending', 'Invoice Generated'
-  String _dateMode = 'All Dates'; // 'All Dates', 'Today', 'Yesterday', 'Custom'
+  String _dateMode = 'All Dates'; // 'All Dates', 'Today', 'Tomorrow', 'Yesterday', 'Custom'
   DateTime? _customDate;
   String _selectedDoctorFilter = 'All Doctors';
   bool _syncing = false;
@@ -59,6 +59,10 @@ class _DoctorScreenState extends State<DoctorScreen> {
 
   String _extractYmd(String raw) {
     return ApiService.normalizeYmd(raw);
+  }
+
+  String _effectiveApptDate(VisitRecord v) {
+    return v.appointmentDate.trim().isNotEmpty ? v.appointmentDate.trim() : v.date.trim();
   }
 
   String _cleanDoctorLabel(String raw) {
@@ -93,6 +97,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
             visitIndex: -1,
             visit: VisitRecord(
               date: patient.registrationDate,
+              appointmentDate: patient.registrationDate,
               doctor: patient.doctor,
               notes: '',
               chiefComplaint: patient.diseaseHistory,
@@ -112,8 +117,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
     }
 
     entries.sort((a, b) {
-      final dateA = _extractYmd(a.visit.date);
-      final dateB = _extractYmd(b.visit.date);
+      final dateA = _extractYmd(_effectiveApptDate(a.visit));
+      final dateB = _extractYmd(_effectiveApptDate(b.visit));
       final dateCmp = dateB.compareTo(dateA);
       if (dateCmp != 0) return dateCmp;
       return statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
@@ -125,12 +130,14 @@ class _DoctorScreenState extends State<DoctorScreen> {
     if (ymd.isEmpty) return 'Other Dates';
     final now = DateTime.now();
     final today = _ymdFor(now);
+    final tomorrow = _ymdFor(now.add(const Duration(days: 1)));
     final yesterday = _ymdFor(now.subtract(const Duration(days: 1)));
     String formatted = ymd;
     try {
       formatted = DateFormat('dd MMM yyyy').format(DateTime.parse(ymd));
     } catch (_) {}
     if (ymd == today) return 'Today — $formatted';
+    if (ymd == tomorrow) return 'Tomorrow — $formatted';
     if (ymd == yesterday) return 'Yesterday — $formatted';
     return formatted;
   }
@@ -335,6 +342,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
 
     final now = DateTime.now();
     final todayYmd = _ymdFor(now);
+    final tomorrowYmd = _ymdFor(now.add(const Duration(days: 1)));
     final yesterdayYmd = _ymdFor(now.subtract(const Duration(days: 1)));
     final customYmd = _customDate != null ? _ymdFor(_customDate!) : '';
 
@@ -363,8 +371,9 @@ class _DoctorScreenState extends State<DoctorScreen> {
         return false;
       }
 
-      final entryYmd = _extractYmd(entry.visit.date);
+      final entryYmd = _extractYmd(_effectiveApptDate(entry.visit));
       if (_dateMode == 'Today' && entryYmd != todayYmd) return false;
+      if (_dateMode == 'Tomorrow' && entryYmd != tomorrowYmd) return false;
       if (_dateMode == 'Yesterday' && entryYmd != yesterdayYmd) return false;
       if (_dateMode == 'Custom' && customYmd.isNotEmpty && entryYmd != customYmd) return false;
 
@@ -392,10 +401,10 @@ class _DoctorScreenState extends State<DoctorScreen> {
       return hay.contains(q);
     }).toList();
 
-    // Group datewise
+    // Group by Appointment Date
     final dateGroups = <String, List<_DoctorQueueEntry>>{};
     for (final entry in filtered) {
-      final ymd = _extractYmd(entry.visit.date);
+      final ymd = _extractYmd(_effectiveApptDate(entry.visit));
       dateGroups.putIfAbsent(ymd, () => []).add(entry);
     }
 
@@ -495,12 +504,12 @@ class _DoctorScreenState extends State<DoctorScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          // Datewise filter controls
+          // Appointment Date filter controls
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                ...['All Dates', 'Today', 'Yesterday'].map((mode) {
+                ...['All Dates', 'Today', 'Tomorrow', 'Yesterday'].map((mode) {
                   final selected = _dateMode == mode;
                   return Padding(
                     padding: const EdgeInsets.only(right: 6),
@@ -739,14 +748,23 @@ class _DoctorScreenState extends State<DoctorScreen> {
                           ],
                         ),
                         const SizedBox(height: 4),
-                        Text(
-                          '📞 ${entry.patient.phone.isNotEmpty ? entry.patient.phone : 'No Phone'} • 📅 ${entry.visit.date}'
-                          '${entry.patient.age > 0 ? ' • ${entry.patient.age}y ${entry.patient.gender}' : ''}',
-                          style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
+                        Builder(
+                          builder: (_) {
+                            final apptDisplay = _effectiveApptDate(entry.visit);
+                            final regDisplay = entry.visit.date.trim();
+                            final showRegAlso = regDisplay.isNotEmpty && apptDisplay.isNotEmpty && regDisplay != apptDisplay;
+                            return Text(
+                              '📞 ${entry.patient.phone.isNotEmpty ? entry.patient.phone : 'No Phone'} • 📅 Appt: ${apptDisplay.isNotEmpty ? apptDisplay : 'Not Set'}'
+                              '${showRegAlso ? ' (Reg: $regDisplay)' : ''}'
+                              '${entry.patient.age > 0 ? ' • ${entry.patient.age}y ${entry.patient.gender}' : ''}',
+                              style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
+                            );
+                          },
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(
@@ -1294,7 +1312,7 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Phone: ${widget.patient.phone} • Age/Gender: ${widget.patient.age} / ${widget.patient.gender} • Date: ${widget.visit.date}',
+                      'Phone: ${widget.patient.phone} • Age/Gender: ${widget.patient.age} / ${widget.patient.gender} • Appt Date: ${widget.visit.appointmentDate.isNotEmpty ? widget.visit.appointmentDate : widget.visit.date}',
                       style: const TextStyle(fontSize: 12, color: AppTheme.textMutedLight),
                     ),
                     if (widget.patient.medicalHistory.isNotEmpty && widget.patient.medicalHistory != 'None') ...[
@@ -1445,27 +1463,21 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                 ),
               ],
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _consultCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: '🩺 Consultation Charge (₹)'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _treatmentRateCtrl,
-                      keyboardType: TextInputType.number,
-                      onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: '🦷 Treatment Rate (₹)'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  SizedBox(
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final consultField = TextFormField(
+                    controller: _consultCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(labelText: '🩺 Consultation Charge (₹)'),
+                  );
+                  final rateField = TextFormField(
+                    controller: _treatmentRateCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(labelText: '🦷 Treatment Rate (₹)'),
+                  );
+                  final nosField = SizedBox(
                     width: 72,
                     child: TextFormField(
                       controller: _treatmentNosCtrl,
@@ -1473,8 +1485,32 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                       onChanged: (_) => setState(() {}),
                       decoration: const InputDecoration(labelText: 'Nos'),
                     ),
-                  ),
-                ],
+                  );
+                  if (constraints.maxWidth < 420) {
+                    return Column(
+                      children: [
+                        consultField,
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(child: rateField),
+                            const SizedBox(width: 10),
+                            nosField,
+                          ],
+                        ),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: consultField),
+                      const SizedBox(width: 10),
+                      Expanded(child: rateField),
+                      const SizedBox(width: 10),
+                      nosField,
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 10),
               Row(

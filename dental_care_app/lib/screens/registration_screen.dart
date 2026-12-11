@@ -113,7 +113,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       initialDate: _selectedDate,
       firstDate: DateTime(2000), // allows selecting previous dates
       lastDate: DateTime(2100),
-      helpText: 'SELECT DATE',
+      helpText: 'SELECT APPOINTMENT DATE',
     );
     if (picked != null) {
       setState(() {
@@ -121,6 +121,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         _dateController.text = DateFormat('yyyy-MM-dd').format(picked);
       });
     }
+  }
+
+  void _setAppointmentDateOffset(int days) {
+    final target = DateTime.now().add(Duration(days: days));
+    setState(() {
+      _selectedDate = target;
+      _dateController.text = DateFormat('yyyy-MM-dd').format(target);
+    });
   }
 
   void _checkExistingPatient() {
@@ -648,6 +656,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     final newVisit = VisitRecord(
       visitId: visitId,
       date: selectedDateStr,
+      appointmentDate: selectedDateStr,
       doctor: effectiveDoctor,
       notes: complaintVal,
       chiefComplaint: complaintVal,
@@ -724,83 +733,207 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     final savedName = patient.name;
     final savedOp = patient.opNumber;
     final wasRevisit = _isRevisit;
+    String activeApptDate = selectedDateStr;
+    bool updatingAppt = false;
+    String? apptSavedNotice;
 
     // Reset Form for next patient
     _resetForm();
 
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        title: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: const BoxDecoration(
-                color: Color(0xFFECFDF5),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.check_circle, color: AppTheme.primaryTeal, size: 26),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                wasRevisit ? 'Revisit Details Saved!' : 'Patient Details Saved!',
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Patient "$savedName" (OP: $savedOp) has been saved and queued for the Doctor.',
-              style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155), height: 1.4),
-            ),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFEF3C7),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: const Color(0xFFFDE68A)),
-              ),
-              child: const Row(
-                children: [
-                  Icon(Icons.medical_services_outlined, size: 18, color: Color(0xFFB45309)),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Status: Pending Doctor Treatment & Invoice',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
-                    ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          Future<void> applyPostSaveApptDate(DateTime dt) async {
+            final newYmd = DateFormat('yyyy-MM-dd').format(dt);
+            final prevYmd = activeApptDate;
+            setDialogState(() {
+              updatingAppt = true;
+              apptSavedNotice = null;
+            });
+            await widget.storage.updatePatientAppointmentDate(
+              patient: patient,
+              visitId: visitId,
+              previousDate: prevYmd,
+              appointmentDate: newYmd,
+            );
+            if (!ctx.mounted) return;
+            setDialogState(() {
+              activeApptDate = newYmd;
+              updatingAppt = false;
+              apptSavedNotice = 'Appointment date updated to $newYmd for Doctor page.';
+            });
+          }
+
+          final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+          final tomorrowStr = DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1)));
+
+          return AlertDialog(
+            scrollable: true,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFECFDF5),
+                    shape: BoxShape.circle,
                   ),
-                ],
+                  child: const Icon(Icons.check_circle, color: AppTheme.primaryTeal, size: 26),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    wasRevisit ? 'Revisit Details Saved!' : 'Patient Details Saved!',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Patient "$savedName" (OP: $savedOp) has been saved and queued for the Doctor.',
+                  style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155), height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFDE68A)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.medical_services_outlined, size: 18, color: Color(0xFFB45309)),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Status: Pending Doctor Treatment & Invoice',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF92400E)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDFA),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF99F6E4)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.event_available_rounded, size: 17, color: Color(0xFF0F766E)),
+                          const SizedBox(width: 6),
+                          const Expanded(
+                            child: Text(
+                              'Appointment Date (Important)',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF0F766E)),
+                            ),
+                          ),
+                          if (updatingAppt)
+                            const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.primaryTeal),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Scheduled for Doctor Page: $activeApptDate',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('Today', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            selected: activeApptDate == todayStr,
+                            selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                            onSelected: updatingAppt ? null : (_) => applyPostSaveApptDate(DateTime.now()),
+                          ),
+                          ChoiceChip(
+                            label: const Text('Tomorrow', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            selected: activeApptDate == tomorrowStr,
+                            selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                            onSelected: updatingAppt
+                                ? null
+                                : (_) => applyPostSaveApptDate(DateTime.now().add(const Duration(days: 1))),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: updatingAppt
+                                ? null
+                                : () async {
+                                    DateTime init = DateTime.now();
+                                    try {
+                                      init = DateTime.parse(activeApptDate);
+                                    } catch (_) {}
+                                    final picked = await showDatePicker(
+                                      context: ctx,
+                                      initialDate: init,
+                                      firstDate: DateTime(2000),
+                                      lastDate: DateTime(2100),
+                                      helpText: 'CHANGE APPOINTMENT DATE',
+                                    );
+                                    if (picked != null) {
+                                      await applyPostSaveApptDate(picked);
+                                    }
+                                  },
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              minimumSize: const Size(0, 34),
+                            ),
+                            icon: const Icon(Icons.edit_calendar_outlined, size: 15),
+                            label: const Text('Change Date', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
+                      if (apptSavedNotice != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          apptSavedNotice!,
+                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF047857)),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              if (widget.onNavigateToDoctor != null)
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    widget.onNavigateToDoctor!();
+                  },
+                  icon: const Icon(Icons.medical_information_outlined, size: 18),
+                  label: const Text('Doctor Page'),
+                ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(ctx),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryTeal,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('Register Next Patient'),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          if (widget.onNavigateToDoctor != null)
-            TextButton.icon(
-              onPressed: () {
-                Navigator.pop(ctx);
-                widget.onNavigateToDoctor!();
-              },
-              icon: const Icon(Icons.medical_information_outlined, size: 18),
-              label: const Text('Doctor Page'),
-            ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primaryTeal,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Register Next Patient'),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1068,18 +1201,83 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                           ),
                         ),
                       ],
-                      TextFormField(
-                        controller: _dateController,
-                        readOnly: true,
-                        decoration: InputDecoration(
-                          labelText: 'Date *',
-                          prefixIcon: const Icon(Icons.calendar_today_outlined, size: 20),
-                          suffixIcon: IconButton(
-                            icon: const Icon(Icons.edit_calendar_rounded, color: AppTheme.primaryTeal),
-                            onPressed: _selectRegistrationDate,
-                          ),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0FDFA),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFF5EEAD4)),
                         ),
-                        onTap: _selectRegistrationDate,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(Icons.event_available_rounded, size: 18, color: Color(0xFF0F766E)),
+                                const SizedBox(width: 6),
+                                const Expanded(
+                                  child: Text(
+                                    'Appointment Date *',
+                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF0F766E)),
+                                  ),
+                                ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF0F766E),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Text(
+                                    'IMPORTANT',
+                                    style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                ChoiceChip(
+                                  label: const Text('Today', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                  selected: _dateController.text == DateFormat('yyyy-MM-dd').format(DateTime.now()),
+                                  selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                                  onSelected: (_) => _setAppointmentDateOffset(0),
+                                ),
+                                ChoiceChip(
+                                  label: const Text('Tomorrow', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                  selected: _dateController.text ==
+                                      DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1))),
+                                  selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                                  onSelected: (_) => _setAppointmentDateOffset(1),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            TextFormField(
+                              controller: _dateController,
+                              readOnly: true,
+                              decoration: InputDecoration(
+                                labelText: 'Appointment Date *',
+                                filled: true,
+                                fillColor: Colors.white,
+                                prefixIcon: const Icon(Icons.calendar_today_outlined, size: 20),
+                                suffixIcon: IconButton(
+                                  icon: const Icon(Icons.edit_calendar_rounded, color: AppTheme.primaryTeal),
+                                  onPressed: _selectRegistrationDate,
+                                ),
+                              ),
+                              validator: (v) => (v == null || v.trim().isEmpty) ? 'Please select Appointment Date' : null,
+                              onTap: _selectRegistrationDate,
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Patient card will appear under this Appointment Date on the Doctor page.',
+                              style: TextStyle(fontSize: 11.5, color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
                       ),
                       const SizedBox(height: 14),
                       TextFormField(
@@ -1165,37 +1363,48 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         ),
                       ],
                       const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _ageController,
-                              keyboardType: TextInputType.number,
-                              decoration: const InputDecoration(
-                                labelText: 'Age (Years)',
-                                prefixIcon: Icon(Icons.cake_outlined, size: 20),
-                                hintText: '35',
-                              ),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final ageField = TextFormField(
+                            controller: _ageController,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Age (Years)',
+                              prefixIcon: Icon(Icons.cake_outlined, size: 20),
+                              hintText: '35',
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              initialValue: _gender,
-                              isExpanded: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Gender',
-                                prefixIcon: Icon(Icons.wc_outlined, size: 20),
-                              ),
-                              items: const [
-                                DropdownMenuItem(value: 'Male', child: Text('Male', overflow: TextOverflow.ellipsis)),
-                                DropdownMenuItem(value: 'Female', child: Text('Female', overflow: TextOverflow.ellipsis)),
-                                DropdownMenuItem(value: 'Other', child: Text('Other (Enter Manually)', overflow: TextOverflow.ellipsis)),
+                          );
+                          final genderField = DropdownButtonFormField<String>(
+                            initialValue: _gender,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Gender',
+                              prefixIcon: Icon(Icons.wc_outlined, size: 20),
+                            ),
+                            items: const [
+                              DropdownMenuItem(value: 'Male', child: Text('Male', overflow: TextOverflow.ellipsis)),
+                              DropdownMenuItem(value: 'Female', child: Text('Female', overflow: TextOverflow.ellipsis)),
+                              DropdownMenuItem(value: 'Other', child: Text('Other (Enter Manually)', overflow: TextOverflow.ellipsis)),
+                            ],
+                            onChanged: (v) => setState(() => _gender = v ?? 'Male'),
+                          );
+                          if (constraints.maxWidth < 320) {
+                            return Column(
+                              children: [
+                                ageField,
+                                const SizedBox(height: 12),
+                                genderField,
                               ],
-                              onChanged: (v) => setState(() => _gender = v ?? 'Male'),
-                            ),
-                          ),
-                        ],
+                            );
+                          }
+                          return Row(
+                            children: [
+                              Expanded(child: ageField),
+                              const SizedBox(width: 12),
+                              Expanded(child: genderField),
+                            ],
+                          );
+                        },
                       ),
                       if (_gender == 'Other') ...[
                         const SizedBox(height: 12),
@@ -1244,62 +1453,75 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                             ],
                           ),
                         ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: _opController,
-                              readOnly: _isRevisit,
-                              onChanged: (val) {
-                                if (_isRevisit) return;
-                                if (_opAutoFilled) {
-                                  setState(() => _opAutoFilled = false);
-                                }
-                                if (!_manualOpMode && val.trim().isNotEmpty) {
-                                  setState(() => _manualOpMode = true);
-                                }
-                              },
-                              decoration: InputDecoration(
-                                labelText: _isRevisit
-                                    ? 'Fixed OP Number (Locked)'
-                                    : (_manualOpMode ? 'Manual OP Number' : 'OP / Record Number'),
-                                prefixIcon: const Icon(Icons.tag, size: 20),
-                                suffixIcon: _isRevisit
-                                    ? const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0F766E))
-                                    : null,
-                                filled: _isRevisit,
-                                fillColor: _isRevisit ? const Color(0xFFF1F5F9) : null,
-                                hintText: _isRevisit
-                                    ? 'Select patient to fill OP'
-                                    : (_manualOpMode ? 'Enter custom OP (e.g. OP-101)' : 'Enter OP or leave blank to auto-assign'),
-                                helperText: _isRevisit
-                                    ? (_opController.text.trim().isNotEmpty
-                                        ? 'Fixed OP Number (locked on Revisit)'
-                                        : 'Search & select patient to auto-fill fixed OP')
-                                    : (_manualOpMode
-                                        ? 'Manual OP will be saved & fixed for this patient'
-                                        : 'Unlocked — enter OP or leave blank to auto-assign'),
-                                helperStyle: const TextStyle(
-                                  color: Color(0xFF0F766E),
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 11,
-                                ),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final opField = TextFormField(
+                            controller: _opController,
+                            readOnly: _isRevisit,
+                            onChanged: (val) {
+                              if (_isRevisit) return;
+                              if (_opAutoFilled) {
+                                setState(() => _opAutoFilled = false);
+                              }
+                              if (!_manualOpMode && val.trim().isNotEmpty) {
+                                setState(() => _manualOpMode = true);
+                              }
+                            },
+                            decoration: InputDecoration(
+                              labelText: _isRevisit
+                                  ? 'Fixed OP Number (Locked)'
+                                  : (_manualOpMode ? 'Manual OP Number' : 'OP / Record Number'),
+                              prefixIcon: const Icon(Icons.tag, size: 20),
+                              suffixIcon: _isRevisit
+                                  ? const Icon(Icons.lock_outline, size: 16, color: Color(0xFF0F766E))
+                                  : null,
+                              filled: _isRevisit,
+                              fillColor: _isRevisit ? const Color(0xFFF1F5F9) : null,
+                              hintText: _isRevisit
+                                  ? 'Select patient to fill OP'
+                                  : (_manualOpMode ? 'Enter custom OP (e.g. OP-101)' : 'Enter OP or leave blank to auto-assign'),
+                              helperText: _isRevisit
+                                  ? (_opController.text.trim().isNotEmpty
+                                      ? 'Fixed OP Number (locked on Revisit)'
+                                      : 'Search & select patient to auto-fill fixed OP')
+                                  : (_manualOpMode
+                                      ? 'Manual OP will be saved & fixed for this patient'
+                                      : 'Unlocked — enter OP or leave blank to auto-assign'),
+                              helperMaxLines: 2,
+                              helperStyle: const TextStyle(
+                                color: Color(0xFF0F766E),
+                                fontWeight: FontWeight.w600,
+                                fontSize: 11,
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: _emailController,
-                              keyboardType: TextInputType.emailAddress,
-                              decoration: const InputDecoration(
-                                labelText: 'Email (Optional)',
-                                prefixIcon: Icon(Icons.email_outlined, size: 20),
-                                hintText: 'patient@email.com',
-                              ),
+                          );
+                          final emailField = TextFormField(
+                            controller: _emailController,
+                            keyboardType: TextInputType.emailAddress,
+                            decoration: const InputDecoration(
+                              labelText: 'Email (Optional)',
+                              prefixIcon: Icon(Icons.email_outlined, size: 20),
+                              hintText: 'patient@email.com',
                             ),
-                          ),
-                        ],
+                          );
+                          if (constraints.maxWidth < 460) {
+                            return Column(
+                              children: [
+                                opField,
+                                const SizedBox(height: 12),
+                                emailField,
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: opField),
+                              const SizedBox(width: 12),
+                              Expanded(child: emailField),
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 14),
                       TextFormField(

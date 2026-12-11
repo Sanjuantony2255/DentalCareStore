@@ -161,8 +161,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 const st = normalizeVisitStatus(v);
                 if (st === 'Removed') return;
                 if (st === 'Completed') completedTotal++;
-                const rawSort = v.timestamp || v.date || p.latestVisit || '';
-                const ymd = C.normalizeYmd(v.date || v.timestamp || p.latestVisit) || '';
+                const rawSort = v.appointmentDate || v.date || v.timestamp || p.latestVisit || '';
+                const ymd = C.normalizeYmd(v.appointmentDate || v.date || v.timestamp || p.latestVisit) || '';
                 items.push({
                     patient: p,
                     visit: v,
@@ -277,11 +277,15 @@ document.addEventListener('DOMContentLoaded', () => {
     function formatDateGroupLabel(ymd) {
         if (!ymd) return 'Other Dates';
         const today = getLocalYmd(new Date());
+        const tomDate = new Date();
+        tomDate.setDate(tomDate.getDate() + 1);
+        const tomorrow = getLocalYmd(tomDate);
         const yestDate = new Date();
         yestDate.setDate(yestDate.getDate() - 1);
         const yesterday = getLocalYmd(yestDate);
         const display = C.formatDisplayDate(ymd);
         if (ymd === today) return `Today — ${display}`;
+        if (ymd === tomorrow) return `Tomorrow — ${display}`;
         if (ymd === yesterday) return `Yesterday — ${display}`;
         return display;
     }
@@ -292,6 +296,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const qDigits = C.digitsOnly(q);
 
         const todayYmd = getLocalYmd(new Date());
+        const tomDate = new Date();
+        tomDate.setDate(tomDate.getDate() + 1);
+        const tomorrowYmd = getLocalYmd(tomDate);
         const yestDate = new Date();
         yestDate.setDate(yestDate.getDate() - 1);
         const yesterdayYmd = getLocalYmd(yestDate);
@@ -303,6 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeStatusFilter === 'completed' && item.status !== 'Completed') return false;
 
             if (activeDateMode === 'today' && item.visitDateYmd !== todayYmd) return false;
+            if (activeDateMode === 'tomorrow' && item.visitDateYmd !== tomorrowYmd) return false;
             if (activeDateMode === 'yesterday' && item.visitDateYmd !== yesterdayYmd) return false;
             if (activeDateMode === 'custom' && activeCustomDate && item.visitDateYmd !== activeCustomDate) return false;
 
@@ -405,7 +413,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                                 <div class="patient-meta-grid">
                                     <div><span class="doc-doctor-pill">🩺 ${C.escapeHtml(doctor)}</span></div>
-                                    <div><strong>Date:</strong> ${C.escapeHtml(C.formatDisplayDate(v.date || v.timestamp || p.latestVisit))}</div>
+                                    <div><strong>Appt Date:</strong> <span style="color:#0f766e;font-weight:700;">${C.escapeHtml(C.formatDisplayDate(v.appointmentDate || v.date || v.timestamp || p.latestVisit))}</span></div>
                                     ${totalAmt > 0 ? `<div><strong>Total:</strong> <span style="color:#0f766e;font-weight:800;">₹${totalAmt.toFixed(2)}</span></div>` : ''}
                                     ${invNo ? `<div><strong>Invoice:</strong> <span style="font-family:monospace;">#${C.escapeHtml(invNo)}</span></div>` : ''}
                                 </div>
@@ -740,7 +748,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (docSumOp) docSumOp.textContent = p.opNumber || 'N/A';
         if (docSumPhone) docSumPhone.textContent = p.phone || 'N/A';
         if (docSumAgeGender) docSumAgeGender.textContent = `${ageVal ? ageVal + ' yrs' : 'Age N/A'} / ${p.gender || 'N/A'}`;
-        if (docSumDate) docSumDate.textContent = C.formatDisplayDate(v.date || v.timestamp || p.latestVisit);
+        if (docSumDate) docSumDate.textContent = C.formatDisplayDate(v.appointmentDate || v.date || v.timestamp || p.latestVisit);
         if (docSumAddress) docSumAddress.textContent = p.address || p.email || 'None';
         if (docSumMed) docSumMed.textContent = p.medicalHistory || 'None reported';
         if (docSumComplaint) docSumComplaint.textContent = v.chiefComplaint || v.diseaseHistory || p.chiefComplaint || 'None recorded';

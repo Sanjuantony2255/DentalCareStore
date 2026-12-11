@@ -4,6 +4,7 @@ import 'invoice.dart';
 class VisitRecord {
   final String visitId;
   final String date;
+  final String appointmentDate;
   final String doctor;
   final String notes;
   final String chiefComplaint;
@@ -25,6 +26,7 @@ class VisitRecord {
   VisitRecord({
     this.visitId = '',
     required this.date,
+    String? appointmentDate,
     required this.doctor,
     required this.notes,
     this.chiefComplaint = '',
@@ -42,7 +44,10 @@ class VisitRecord {
     this.balanceRemaining = 0.0,
     this.paymentMode = 'Cash',
     List<CustomChargeItem>? customCharges,
-  })  : status = (status != null && status.trim().isNotEmpty)
+  })  : appointmentDate = (appointmentDate != null && appointmentDate.trim().isNotEmpty)
+            ? appointmentDate.trim()
+            : date,
+        status = (status != null && status.trim().isNotEmpty)
             ? status.trim()
             : ((invoiceId.trim().isEmpty && amount <= 0) ? 'Pending' : 'Completed'),
         customCharges = customCharges ?? [];
@@ -50,6 +55,7 @@ class VisitRecord {
   VisitRecord copyWith({
     String? visitId,
     String? date,
+    String? appointmentDate,
     String? doctor,
     String? notes,
     String? chiefComplaint,
@@ -70,6 +76,7 @@ class VisitRecord {
   }) => VisitRecord(
     visitId: visitId ?? this.visitId,
     date: date ?? this.date,
+    appointmentDate: appointmentDate ?? this.appointmentDate,
     doctor: doctor ?? this.doctor,
     notes: notes ?? this.notes,
     chiefComplaint: chiefComplaint ?? this.chiefComplaint,
@@ -92,6 +99,7 @@ class VisitRecord {
   Map<String, dynamic> toJson() => {
     'visitId': visitId,
     'date': date,
+    'appointmentDate': appointmentDate,
     'doctor': doctor,
     'notes': notes,
     'chiefComplaint': chiefComplaint,
@@ -127,6 +135,7 @@ class VisitRecord {
     return VisitRecord(
       visitId: (json['visitId'] ?? '').toString(),
       date: json['date'] ?? '',
+      appointmentDate: (json['appointmentDate'] ?? json['date'] ?? '').toString(),
       doctor: json['doctor'] ?? '',
       notes: json['notes'] ?? '',
       chiefComplaint: (json['chiefComplaint'] ?? '').toString(),

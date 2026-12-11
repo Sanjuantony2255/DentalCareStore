@@ -234,15 +234,16 @@
                             </button>
                         </div>
 
-                        <!-- Datewise & Doctor Filters -->
+                        <!-- Appointment Date & Doctor Filters -->
                         <div class="doc-datewise-toolbar">
                             <div class="doc-date-pills">
-                                <span class="filter-group-label">📅 Datewise:</span>
+                                <span class="filter-group-label">📅 Appointment Date:</span>
                                 <button type="button" class="doc-date-pill active" data-date-mode="all">All Dates</button>
                                 <button type="button" class="doc-date-pill" data-date-mode="today">Today</button>
+                                <button type="button" class="doc-date-pill" data-date-mode="tomorrow">Tomorrow</button>
                                 <button type="button" class="doc-date-pill" data-date-mode="yesterday">Yesterday</button>
                                 <div class="doc-date-picker-wrap">
-                                    <input type="date" id="docDatePickerInput" aria-label="Filter by specific date">
+                                    <input type="date" id="docDatePickerInput" aria-label="Filter by specific appointment date">
                                     <button type="button" id="docClearDateBtn" class="doc-clear-date-btn" title="Clear date filter" style="display: none;">&times;</button>
                                 </div>
                             </div>
@@ -315,7 +316,7 @@
                         <div><span class="lbl">OP Number</span><span class="val" id="docSumOp">-</span></div>
                         <div><span class="lbl">Phone</span><span class="val" id="docSumPhone">-</span></div>
                         <div><span class="lbl">Age / Gender</span><span class="val" id="docSumAgeGender">-</span></div>
-                        <div><span class="lbl">Visit Date</span><span class="val" id="docSumDate">-</span></div>
+                        <div><span class="lbl">Appointment Date</span><span class="val" id="docSumDate">-</span></div>
                         <div><span class="lbl">Address</span><span class="val" id="docSumAddress">-</span></div>
                         <div><span class="lbl">Medical History</span><span class="val" id="docSumMed">-</span></div>
                         <div style="grid-column: 1 / -1;"><span class="lbl">Chief Complaint</span><span class="val" id="docSumComplaint">-</span></div>
