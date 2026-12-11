@@ -206,17 +206,39 @@ class _PatientsScreenState extends State<PatientsScreen> {
         opNumber: rawInv.opNumber,
       );
       if (idMatch || identityMatch) {
-        if (!_isPlaceholderInvId(rawInv.id)) {
+        final enriched = _enrichInvoiceWithPatient(rawInv, p);
+        final lineSum = enriched.consultationCharge +
+            enriched.xrayCharge +
+            enriched.pharmacyCharge +
+            enriched.treatmentCharge +
+            enriched.customCharges.fold<double>(0.0, (s, c) => s + c.amount);
+        final effectiveAmt = enriched.totalAmount > 0 ? enriched.totalAmount : lineSum;
+        if (effectiveAmt <= 0) continue;
+
+        final fixedInv = enriched.totalAmount > 0 ? enriched : enriched.copyWith(totalAmount: lineSum);
+        if (!_isPlaceholderInvId(fixedInv.id)) {
           if (seenIds.contains(cleanInvId)) continue;
           seenIds.add(cleanInvId);
+        } else {
+          final dupByDateAmt = list.any((x) =>
+              x.date == fixedInv.date && (x.totalAmount - fixedInv.totalAmount).abs() < 1.0);
+          if (dupByDateAmt) continue;
         }
-        list.add(_enrichInvoiceWithPatient(rawInv, p));
+        list.add(fixedInv);
       }
     }
 
-    // Ensure every visit (registration and revisit) with billing is always represented in the invoice list
+    // Ensure every billed visit (registration and revisit) is always represented in the invoice list without ₹0 ghosts
     for (int vIdx = 0; vIdx < p.visits.length; vIdx++) {
       final v = p.visits[vIdx];
+      final vLineSum = v.consultationCharge +
+          v.xrayCharge +
+          v.pharmacyCharge +
+          v.treatmentCharge +
+          v.customCharges.fold<double>(0.0, (s, c) => s + c.amount);
+      final vEffectiveAmt = v.amount > 0 ? v.amount : vLineSum;
+      if (vEffectiveAmt <= 0) continue;
+
       final validVId = !_isPlaceholderInvId(v.invoiceId);
       final cleanVId = InvoiceReceiptDialog.cleanBillNo(v.invoiceId).toLowerCase();
       final alreadyInList = list.any((inv) {
@@ -225,12 +247,18 @@ class _PatientsScreenState extends State<PatientsScreen> {
           return cInv == cleanVId;
         }
         final dateSame = v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date));
-        final amtSame = (inv.totalAmount - v.amount).abs() < 1.0;
+        final amtSame = (inv.totalAmount - vEffectiveAmt).abs() < 1.0;
         return dateSame && amtSame;
       });
-      if (!alreadyInList && (v.amount > 0 || validVId)) {
-        final synInv = _findOrCreateInvoiceForVisit(p, v, fallbackIndex: vIdx + 1);
-        list.add(synInv);
+      if (!alreadyInList) {
+        final synInv = _findOrCreateInvoiceForVisit(
+          p,
+          v.amount > 0 ? v : v.copyWith(amount: vEffectiveAmt),
+          fallbackIndex: vIdx + 1,
+        );
+        if (synInv.totalAmount > 0) {
+          list.add(synInv);
+        }
       }
     }
 
@@ -402,37 +430,42 @@ class _PatientsScreenState extends State<PatientsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                    decoration: BoxDecoration(
-                                      color: isReg ? const Color(0xFFE0F2FE) : const Color(0xFFF0FDF4),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      isReg ? '📋 Registration Invoice' : '🔄 Revisit Invoice',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: isReg ? const Color(0xFF0369A1) : const Color(0xFF15803D),
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                      decoration: BoxDecoration(
+                                        color: isReg ? const Color(0xFFE0F2FE) : const Color(0xFFF0FDF4),
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        isReg ? '📋 Registration Invoice' : '🔄 Revisit Invoice',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: isReg ? const Color(0xFF0369A1) : const Color(0xFF15803D),
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    InvoiceReceiptDialog.cleanBillNo(inv.id),
-                                    style: const TextStyle(
-                                      fontFamily: 'monospace',
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12,
-                                      color: AppTheme.primaryDark,
+                                    Text(
+                                      InvoiceReceiptDialog.cleanBillNo(inv.id),
+                                      style: const TextStyle(
+                                        fontFamily: 'monospace',
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12,
+                                        color: AppTheme.primaryDark,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
+                              const SizedBox(width: 8),
                               Text(
                                 currency.format(inv.totalAmount),
                                 style: const TextStyle(

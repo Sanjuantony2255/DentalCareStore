@@ -885,6 +885,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const pAmt = C.roundMoney(Math.max(0, parseFloat(docPharmacyCharge?.value || 0) || 0));
                 const customs = getCustomChargesData();
                 const dateStr = v.date || C.normalizeYmd(v.timestamp) || C.localDateYmd();
+                const apptDateStr = C.normalizeYmd(v.appointmentDate || v.date || v.timestamp) || dateStr;
                 const datePrefix = dateStr.replace(/-/g, '');
                 const invNo = (v.invoiceNo && !String(v.invoiceNo).toLowerCase().includes('sheet'))
                     ? v.invoiceNo
@@ -897,6 +898,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     visitStatus: nextStatus,
                     invoiceNo: invNo,
                     date: dateStr,
+                    appointmentDate: apptDateStr,
                     timestamp: v.timestamp || C.localTimestampStr(),
                     opNumber: p.opNumber || '',
                     fullName: p.fullName || 'Patient',

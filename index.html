@@ -1,21 +1,25 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="Patient Registration and Revisit Portal">
     <title>Patient Registration and Revisit</title>
     <!-- Favicon -->
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d9488'%3E%3Cpath d='M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z'/%3E%3C/svg%3E" type="image/svg+xml">
-    
+    <link rel="icon"
+        href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230d9488'%3E%3Cpath d='M19 10.5h-5.5V5c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v5.5H5c-.83 0-1.5.67-1.5 1.5s.67 1.5 1.5 1.5h5.5V19c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5v-5.5H19c.83 0 1.5-.67 1.5-1.5s-.67-1.5-1.5-1.5z'/%3E%3C/svg%3E"
+        type="image/svg+xml">
+
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    
+
     <!-- CSS -->
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
     <div class="background-shapes">
         <div class="shape shape-1"></div>
@@ -34,10 +38,15 @@
                     <h2>Manjaly</h2>
                     <span>Multi Speciality Dental Care</span>
                 </div>
-                <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Minimize Sidebar" aria-label="Minimize sidebar">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+                <button type="button" class="sidebar-collapse-btn" id="sidebarCollapseBtn" title="Minimize Sidebar"
+                    aria-label="Minimize sidebar">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15 18l-6-6 6-6" />
+                    </svg>
                 </button>
-                <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn" aria-label="Close menu">&times;</button>
+                <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn"
+                    aria-label="Close menu">&times;</button>
             </div>
 
             <div class="sidebar-status-pill">
@@ -70,7 +79,8 @@
                     <span class="nav-icon">📊</span>
                     <span>Accounts & Revenue</span>
                 </a>
-                <a href="pharmacy.html" class="sidebar-link" data-tooltip="Pharmacy & Stock" style="display: none !important;">
+                <a href="pharmacy.html" class="sidebar-link" data-tooltip="Pharmacy & Stock"
+                    style="display: none !important;">
                     <span class="nav-icon">💊</span>
                     <span>Pharmacy & Stock</span>
                 </a>
@@ -81,13 +91,18 @@
                     <div class="doctor-avatar-circle">👨‍⚕️</div>
                     <div class="doctor-meta-info">
                         <div class="doc-name">Dr. Jeswin (Owner &amp; Admin)</div>
-                        <div class="doc-phone"><a href="tel:9072467117" style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a></div>
+                        <div class="doc-phone"><a href="tel:9072467117"
+                                style="color: inherit; text-decoration: none;">📞 +91 9072467117</a> / <a
+                                href="tel:6238497517" style="color: inherit; text-decoration: none;">+91 6238497517</a>
+                        </div>
                         <div class="doc-email">manjalymdc@gmail.com</div>
                     </div>
                 </div>
                 <div class="sidebar-brand-credit">
                     <div class="credit-clinic-name">Manjaly Multi Speciality Dental Care</div>
-                    <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer" class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed with ❤️ by <strong>Sanju Antony</strong></a>
+                    <a href="https://sanju-antony.vercel.app/" target="_blank" rel="noopener noreferrer"
+                        class="credit-developer" title="Developed by Sanju Antony - Click to view portfolio">Developed
+                        with ❤️ by <strong>Sanju Antony</strong></a>
                 </div>
             </div>
         </aside>
@@ -114,253 +129,304 @@
         <div class="app-main-content">
             <div class="container fade-in">
 
-        <header class="header">
-            <div class="clinic-brand-hero">
-                <img src="assets/img/logo.png" alt="Manjaly Multi Speciality Dental Care" class="clinic-main-logo">
-                <div class="clinic-brand-headings">
-                    <span class="clinic-pill-badge">Manjaly Multi Speciality Dental Care</span>
-                    <h1>Patient Registration and Revisit</h1>
-                    <p>Staff intake: register patient details or revisit info &amp; send to Doctor for treatment</p>
-                </div>
-            </div>
-        </header>
+                <header class="header">
+                    <div class="clinic-brand-hero">
+                        <img src="assets/img/logo.png" alt="Manjaly Multi Speciality Dental Care"
+                            class="clinic-main-logo">
+                        <div class="clinic-brand-headings">
+                            <span class="clinic-pill-badge">Manjaly Multi Speciality Dental Care</span>
+                            <h1>Patient Registration and Revisit</h1>
+                            <p>Staff intake: register patient details or revisit info &amp; send to Doctor for treatment
+                            </p>
+                        </div>
+                    </div>
+                </header>
 
-        <main class="form-wrapper glass-panel">
-            <!-- Celebratory In-Page Success Banner -->
-            <div id="formSuccessBanner" class="form-success-banner">
-                <div class="success-banner-card">
-                    <div class="success-banner-header">
-                        <div class="success-check-circle">✓</div>
-                        <div>
-                            <h3 id="successBannerTitle">Patient Details Saved!</h3>
-                            <p id="successBannerSubtitle">Patient details saved &amp; queued for the Doctor to enter treatment details and generate the invoice.</p>
-                        </div>
-                    </div>
-                    <div class="success-details-chips" id="successDetailsChips">
-                        <!-- Populated by script.js -->
-                    </div>
-                    <div class="success-appt-date-box" id="bannerApptDateBox" style="margin: 0.85rem 0; padding: 0.85rem 1rem; background: #f0fdfa; border: 1.5px solid #0d9488; border-radius: 12px;">
-                        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
-                            <strong style="font-size:0.88rem; color:#0f766e;">📅 Doctor Appointment Date <span style="background:#ccfbf1;color:#0f766e;padding:2px 7px;border-radius:999px;font-size:0.72rem;margin-left:4px;">Important</span></strong>
-                            <span id="bannerApptDatePreview" style="font-size:0.8rem; font-weight:700; color:#0f172a;">-</span>
-                        </div>
-                        <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
-                            <button type="button" class="doc-date-pill" id="bannerApptTodayBtn">Today</button>
-                            <button type="button" class="doc-date-pill" id="bannerApptTomorrowBtn">Tomorrow</button>
-                            <input type="date" id="bannerApptDateInput" aria-label="Doctor Appointment Date" style="padding:0.42rem 0.65rem; border:1.5px solid #0d9488; border-radius:8px; font-family:inherit; font-size:0.9rem; font-weight:600; color:#0f172a; background:#fff; min-height:38px;">
-                            <button type="button" id="bannerSaveApptDateBtn" class="success-btn primary" style="padding:0.48rem 0.9rem; font-size:0.84rem; min-height:38px;">
-                                <span>✓</span> Update Appointment Date
-                            </button>
-                        </div>
-                    </div>
-                    <div class="success-actions-row">
-                        <a href="doctor.html" class="success-btn primary" id="bannerDoctorQueueBtn">
-                            <span>🩺</span> Open Doctor Treatment List
-                        </a>
-                        <a href="appointments.html" class="success-btn secondary">
-                            <span>📅</span> Book Appointment
-                        </a>
-                        <button type="button" class="success-btn secondary" id="bannerNewPatientBtn">
-                            <span>➕</span> Register Next Patient
-                        </button>
-                    </div>
-                </div>
-            </div>
-
-            <form id="patientForm" class="patient-form">
-
-                <!-- Mode Toggle: New Patient vs Revisit (Mirrors Flutter App) -->
-                <div class="reg-mode-toggle" id="regModeToggle">
-                    <button type="button" class="reg-mode-btn active" data-mode="new" id="modeNewPatientBtn">
-                        <span>➕</span> New Patient
-                    </button>
-                    <button type="button" class="reg-mode-btn" data-mode="revisit" id="modeRevisitBtn">
-                        <span>🔄</span> Revisit Consultation
-                    </button>
-                </div>
-
-                <!-- Returning Patient Picker Bar (Shown in Revisit Mode) -->
-                <div class="revisit-picker-bar" id="revisitPickerBar" style="display: none;">
-                    <div style="font-size: 0.88rem; color: #0f766e; font-weight: 600;">
-                        <span>🔍</span> Quickly pick an existing patient to auto-fill Name, Phone & OP Number
-                    </div>
-                    <button type="button" class="btn-open-revisit-picker" id="openRevisitPickerBtn">
-                        <span>👥</span> Search &amp; Select Returning Patient
-                    </button>
-                </div>
-                
-                <!-- Section 1: Personal Information -->
-                <div class="form-section">
-                    <h2><span class="icon">👤</span> Personal Information</h2>
-                    
-                    <!-- Already Registered Patient Alert Banner -->
-                    <div id="alreadyRegisteredAlert" class="already-registered-alert" style="display: none;">
-                        <div class="alert-icon">⚠️</div>
-                        <div class="alert-body">
-                            <div class="alert-title">Already Registered Patient Detected</div>
-                            <div class="alert-desc">
-                                Patient is already registered. Suggested OP Number: <strong id="suggestedOpBadge" class="op-suggested-tag"></strong> (Auto-filled)
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="input-grid">
-                        <div class="input-group">
-                            <input type="text" id="fullName" name="fullName" required placeholder=" ">
-                            <label for="fullName">Full Name</label>
-                        </div>
-                        <div class="input-group">
-                            <input type="tel" id="phone" name="phone" required placeholder=" ">
-                            <label for="phone">Phone Number</label>
-                        </div>
-                        <div class="input-group full-width check-patient-row">
-                            <div class="check-patient-bar">
-                                <button type="button" id="checkPatientBtn" class="check-patient-btn" title="Check if this patient is an existing patient or not">
-                                    <span class="btn-icon">🔍</span>
-                                    <span class="btn-text">Check the Patient</span>
-                                    <div class="loader loader-small" id="checkPatientLoader" style="display: none;"></div>
-                                </button>
-                                <span class="check-patient-hint">Check if this patient is an existing patient or not &amp; auto-fill OP Number, Age &amp; Address</span>
-                            </div>
-                            <div id="checkPatientStatus" class="check-patient-status" style="display: none;"></div>
-                        </div>
-                        <div class="input-group">
-                            <input type="text" id="address" name="address" placeholder=" ">
-                            <label for="address">Address of Patient</label>
-                        </div>
-                        <div class="input-group">
-                            <input type="number" id="age" name="age" min="1" max="125" required placeholder=" ">
-                            <label for="age">Age (Years)</label>
-                        </div>
-                        <div class="input-group">
-                            <div style="position: relative;">
-                                <input type="text" id="opNumber" name="opNumber" placeholder=" " autocomplete="off">
-                                <label for="opNumber" id="opNumberLabel">OP Number (Optional / Auto)</label>
-                            </div>
-                            <div id="manualOpRow" style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                                <label style="position: static; transform: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: #0f766e; cursor: pointer; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 6px; padding: 3px 8px;">
-                                    <input type="checkbox" id="manualOpToggle" style="width: auto; margin: 0; accent-color: #0d9488;">
-                                    <span>✏️ Enter OP Number manually</span>
-                                </label>
-                                <span id="manualOpHint" style="font-size: 0.74rem; color: #64748b;">Unlocked — enter OP Number or leave blank to auto-assign</span>
-                            </div>
-                            <div id="opLockBadge" style="display: none; margin-top: 6px; align-items: center; gap: 6px; font-size: 0.76rem; font-weight: 600; color: #0f766e;">
-                                <span>🔒</span>
-                                <span id="opLockBadgeText">Fixed OP Number (locked on Revisit page)</span>
-                            </div>
-                        </div>
-                        <div class="input-group full-width" style="background:#f0fdfa; border:1.5px solid #5eead4; border-radius:12px; padding:0.85rem 1rem;">
-                            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
-                                <label for="registrationDate" style="position:static; transform:none; font-size:0.86rem; font-weight:800; color:#0f766e; pointer-events:auto;">
-                                    📅 Appointment Date * <span style="background:#0d9488;color:#fff;padding:2px 7px;border-radius:999px;font-size:0.7rem;margin-left:4px;">Important</span>
-                                </label>
-                                <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-                                    <button type="button" class="doc-date-pill" id="formApptTodayBtn">Today</button>
-                                    <button type="button" class="doc-date-pill" id="formApptTomorrowBtn">Tomorrow</button>
+                <main class="form-wrapper glass-panel">
+                    <!-- Celebratory In-Page Success Banner -->
+                    <div id="formSuccessBanner" class="form-success-banner">
+                        <div class="success-banner-card">
+                            <div class="success-banner-header">
+                                <div class="success-check-circle">✓</div>
+                                <div>
+                                    <h3 id="successBannerTitle">Patient Details Saved!</h3>
+                                    <p id="successBannerSubtitle">Patient details saved &amp; queued for the Doctor to
+                                        enter treatment details and generate the invoice.</p>
                                 </div>
                             </div>
-                            <input type="date" id="registrationDate" name="registrationDate" required style="background:#fff;">
-                            <div style="font-size:0.75rem; color:#0f766e; font-weight:600; margin-top:5px;">
-                                Shows this patient card on the Doctor Page under the selected Appointment Date.
+                            <div class="success-details-chips" id="successDetailsChips">
+                                <!-- Populated by script.js -->
+                            </div>
+                            <div class="success-appt-date-box" id="bannerApptDateBox"
+                                style="margin: 0.85rem 0; padding: 0.85rem 1rem; background: #f0fdfa; border: 1.5px solid #0d9488; border-radius: 12px;">
+                                <div
+                                    style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+                                    <strong style="font-size:0.88rem; color:#0f766e;">📅 Doctor Appointment Date <span
+                                            style="background:#ccfbf1;color:#0f766e;padding:2px 7px;border-radius:999px;font-size:0.72rem;margin-left:4px;">Important</span></strong>
+                                    <span id="bannerApptDatePreview"
+                                        style="font-size:0.8rem; font-weight:700; color:#0f172a;">-</span>
+                                </div>
+                                <div id="bannerApptScheduleNote"
+                                    style="font-size:0.75rem; font-weight:600; color:#0f766e; margin-bottom:0.5rem;">
+                                </div>
+                                <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+                                    <button type="button" class="doc-date-pill" id="bannerApptTodayBtn">Today</button>
+                                    <button type="button" class="doc-date-pill"
+                                        id="bannerApptTomorrowBtn">Tomorrow</button>
+                                    <input type="date" id="bannerApptDateInput" aria-label="Doctor Appointment Date"
+                                        style="padding:0.42rem 0.65rem; border:1.5px solid #0d9488; border-radius:8px; font-family:inherit; font-size:0.9rem; font-weight:600; color:#0f172a; background:#fff; min-height:38px;">
+                                    <button type="button" id="bannerSaveApptDateBtn" class="success-btn primary"
+                                        style="padding:0.48rem 0.9rem; font-size:0.84rem; min-height:38px;">
+                                        <span>✓</span> Update Appointment Date
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="success-actions-row">
+                                <a href="doctor.html" class="success-btn primary" id="bannerDoctorQueueBtn">
+                                    <span>🩺</span> Open Doctor Treatment List
+                                </a>
+                                <a href="appointments.html" class="success-btn secondary">
+                                    <span>📅</span> Book Appointment
+                                </a>
+                                <button type="button" class="success-btn secondary" id="bannerNewPatientBtn">
+                                    <span>➕</span> Register Next Patient
+                                </button>
                             </div>
                         </div>
-                        <div class="input-group">
-                            <select id="gender" name="gender" required>
-                                <option value="" disabled selected>Select Gender</option>
-                                <option value="Male">Male</option>
-                                <option value="Female">Female</option>
-                                <option value="Other">Other (Enter Manually...)</option>
-                            </select>
-                            <label for="gender" class="active-label">Gender</label>
-                        </div>
-                        <div class="input-group" id="genderCustomGroup" style="display: none;">
-                            <input type="text" id="genderCustom" name="genderCustom" placeholder=" ">
-                            <label for="genderCustom">Specify Gender Manually</label>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Section 2: Clinical & Intake Information -->
-                <div class="form-section">
-                    <h2><span class="icon">📋</span> Medical &amp; Intake Details</h2>
-                    
-                    <div class="input-grid">
-                        <div class="input-group full-width">
-                            <select id="medicalHistorySelect" name="medicalHistorySelect">
-                                <option value="" selected>No Significant Medical History</option>
-                                <option value="Diabetes">Diabetes Mellitus</option>
-                                <option value="Hypertension">Hypertension (High BP)</option>
-                                <option value="Diabetes & Hypertension">Diabetes & Hypertension</option>
-                                <option value="Cardiac Condition">Cardiac / Heart Condition</option>
-                                <option value="Asthma / Respiratory">Asthma / Respiratory</option>
-                                <option value="Bleeding Disorder">Bleeding / Clotting Disorder</option>
-                                <option value="Thyroid Disorder">Thyroid Disorder</option>
-                                <option value="Epilepsy / Seizures">Epilepsy / Seizures</option>
-                                <option value="Kidney / Liver Disease">Kidney / Liver Disease</option>
-                                <option value="Other">Other Condition (Specify below)</option>
-                            </select>
-                            <label for="medicalHistorySelect" class="active-label">Medical History Option</label>
-                        </div>
-                        <div class="input-group full-width" id="medicalHistoryInputGroup">
-                            <input type="text" id="medicalHistory" name="medicalHistory" placeholder=" ">
-                            <label for="medicalHistory">Medical History / Clinical Notes</label>
-                        </div>
-                        <div class="input-group full-width">
-                            <input type="text" id="drugAllergies" name="drugAllergies" placeholder=" ">
-                            <label for="drugAllergies">Drug Allergies (e.g. Penicillin, Sulfa, NSAIDs, Local Anesthesia)</label>
-                        </div>
-                        <div class="input-group full-width" id="chiefComplaintGroup">
-                            <input type="text" id="chiefComplaint" name="chiefComplaint" placeholder=" ">
-                            <label for="chiefComplaint">Chief Complaint / Reason for Visit</label>
-                        </div>
-                        <div class="input-group">
-                            <input type="date" id="lastVisitDate" name="lastVisitDate" placeholder=" ">
-                            <label for="lastVisitDate" class="active-label">Date of Last Clinic Visit</label>
-                        </div>
-                        <div class="input-group">
-                            <select id="doctorSelect">
-                                <option value="" disabled selected>Select Attending Doctor</option>
-                                <optgroup label="Doctors">
-                                    <option value="Dr. Jeswin Jose BDS">Dr. Jeswin Jose BDS (Doctor)</option>
-                                    <option value="Dr. Olevia Emmatty Joseph BDS">Dr. Olevia Emmatty Joseph BDS (Doctor)</option>
-                                    <option value="Dr. Antony Davis BDS">Dr. Antony Davis BDS (Doctor)</option>
-                                </optgroup>
-                                <optgroup label="Consultant Specialists">
-                                    <option value="Dr. Megha Manjunath MDS (Dept.of Orthodontics)">Dr. Megha Manjunath MDS - Dept.of Orthodontics (പല്ല് നിരയാക്കുന്ന വിഭാഗം)</option>
-                                    <option value="Dr. Akshay.M MDS (Dept.of Oral Surgery)">Dr. Akshay.M MDS - Dept.of Oral Surgery (മുഖ താടിയെല്ല് ശസ്ത്രക്രിയ വിഭാഗം)</option>
-                                    <option value="Dr. Jimmy George MDS (Dept.of Endodontics)">Dr. Jimmy George MDS - Dept.of Endodontics (ദന്തവേരുചികിത്സാ വിഭാഗം)</option>
-                                    <option value="Dr. Reji Gopalan MDS (Dept.of Prosthodontics)">Dr. Reji Gopalan MDS - Dept.of Prosthodontics (കൃത്രിമ ദന്തരൂപകല്പന വിഭാഗം)</option>
-                                    <option value="Dr. Amritha Prabhakar MDS (Dept.of Pedodontics)">Dr. Amritha Prabhakar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)</option>
-                                    <option value="Dr. Anurag Vinod Kumar MDS (Dept.of Pedodontics)">Dr. Anurag Vinod Kumar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)</option>
-                                    <option value="Dr. Sharath MDS (Dept.of Periodontics)">Dr. Sharath MDS - Dept.of Periodontics</option>
-                                </optgroup>
-                                <option value="Other">Other / Type Doctor Name Manually...</option>
-                            </select>
-                            <label for="doctorSelect" class="active-label">Doctor Consulted</label>
-                        </div>
-                        <div class="input-group" id="doctorConsultedGroup" style="display: none;">
-                            <input type="text" id="doctorConsulted" name="doctorConsulted" placeholder=" ">
-                            <label for="doctorConsulted">Type Doctor Name Manually</label>
-                        </div>
                     </div>
 
-                    <div style="margin-top: 1rem; padding: 0.85rem 1rem; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; font-size: 0.85rem; color: #0f766e; display: flex; align-items: center; gap: 0.6rem;">
-                        <span style="font-size: 1.15rem;">🩺</span>
-                        <span><strong>Staff Intake Step:</strong> Save patient details here. The <strong>Doctor</strong> will enter treatment details, billing charges, generate the invoice, and mark the visit completed on the <strong>Doctor Treatments</strong> page.</span>
-                    </div>
-                </div>
+                    <form id="patientForm" class="patient-form">
 
-                <div class="form-actions">
-                    <button type="submit" class="submit-btn" id="submitBtn">
-                        <span class="btn-text">Save Patient Details</span>
-                        <div class="loader" id="btnLoader" style="display: none;"></div>
-                    </button>
-                </div>
-                
-                <div id="formMessage" class="form-message"></div>
-            </form>
-        </main>
-        </div><!-- /.container -->
+                        <!-- Mode Toggle: New Patient vs Revisit (Mirrors Flutter App) -->
+                        <div class="reg-mode-toggle" id="regModeToggle">
+                            <button type="button" class="reg-mode-btn active" data-mode="new" id="modeNewPatientBtn">
+                                <span>➕</span> New Patient
+                            </button>
+                            <button type="button" class="reg-mode-btn" data-mode="revisit" id="modeRevisitBtn">
+                                <span>🔄</span> Revisit Consultation
+                            </button>
+                        </div>
+
+                        <!-- Returning Patient Picker Bar (Shown in Revisit Mode) -->
+                        <div class="revisit-picker-bar" id="revisitPickerBar" style="display: none;">
+                            <div style="font-size: 0.88rem; color: #0f766e; font-weight: 600;">
+                                <span>🔍</span> Quickly pick an existing patient to auto-fill Name, Phone & OP Number
+                            </div>
+                            <button type="button" class="btn-open-revisit-picker" id="openRevisitPickerBtn">
+                                <span>👥</span> Search &amp; Select Returning Patient
+                            </button>
+                        </div>
+
+                        <!-- Section 1: Personal Information -->
+                        <div class="form-section">
+                            <h2><span class="icon">👤</span> Personal Information</h2>
+
+                            <!-- Already Registered Patient Alert Banner -->
+                            <div id="alreadyRegisteredAlert" class="already-registered-alert" style="display: none;">
+                                <div class="alert-icon">⚠️</div>
+                                <div class="alert-body">
+                                    <div class="alert-title">Already Registered Patient Detected</div>
+                                    <div class="alert-desc">
+                                        Patient is already registered. Suggested OP Number: <strong
+                                            id="suggestedOpBadge" class="op-suggested-tag"></strong> (Auto-filled)
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="input-grid">
+                                <div class="input-group">
+                                    <input type="text" id="fullName" name="fullName" required placeholder=" ">
+                                    <label for="fullName">Full Name</label>
+                                </div>
+                                <div class="input-group">
+                                    <input type="tel" id="phone" name="phone" required placeholder=" ">
+                                    <label for="phone">Phone Number</label>
+                                </div>
+                                <div class="input-group full-width check-patient-row">
+                                    <div class="check-patient-bar">
+                                        <button type="button" id="checkPatientBtn" class="check-patient-btn"
+                                            title="Check if this patient is an existing patient or not">
+                                            <span class="btn-icon">🔍</span>
+                                            <span class="btn-text">Check the Patient</span>
+                                            <div class="loader loader-small" id="checkPatientLoader"
+                                                style="display: none;"></div>
+                                        </button>
+                                        <span class="check-patient-hint">Check if this patient is an existing patient or
+                                            not &amp; auto-fill OP Number, Age &amp; Address</span>
+                                    </div>
+                                    <div id="checkPatientStatus" class="check-patient-status" style="display: none;">
+                                    </div>
+                                </div>
+                                <div class="input-group">
+                                    <input type="text" id="address" name="address" placeholder=" ">
+                                    <label for="address">Address of Patient</label>
+                                </div>
+                                <div class="input-group">
+                                    <input type="number" id="age" name="age" min="1" max="125" required placeholder=" ">
+                                    <label for="age">Age (Years)</label>
+                                </div>
+                                <div class="input-group">
+                                    <div style="position: relative;">
+                                        <input type="text" id="opNumber" name="opNumber" placeholder=" "
+                                            autocomplete="off">
+                                        <label for="opNumber" id="opNumberLabel">OP Number (Optional / Auto)</label>
+                                    </div>
+                                    <div id="manualOpRow"
+                                        style="margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                        <label
+                                            style="position: static; transform: none; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: #0f766e; cursor: pointer; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 6px; padding: 3px 8px;">
+                                            <input type="checkbox" id="manualOpToggle"
+                                                style="width: auto; margin: 0; accent-color: #0d9488;">
+                                            <span>✏️ Enter OP Number manually</span>
+                                        </label>
+                                        <span id="manualOpHint" style="font-size: 0.74rem; color: #64748b;">Unlocked —
+                                            enter OP Number or leave blank to auto-assign</span>
+                                    </div>
+                                    <div id="opLockBadge"
+                                        style="display: none; margin-top: 6px; align-items: center; gap: 6px; font-size: 0.76rem; font-weight: 600; color: #0f766e;">
+                                        <span>🔒</span>
+                                        <span id="opLockBadgeText">Fixed OP Number (locked on Revisit page)</span>
+                                    </div>
+                                </div>
+                                <div class="input-group full-width"
+                                    style="background:#f0fdfa; border:1.5px solid #5eead4; border-radius:12px; padding:0.85rem 1rem;">
+                                    <div
+                                        style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.55rem;">
+                                        <label for="registrationDate"
+                                            style="position:static; transform:none; font-size:0.86rem; font-weight:800; color:#0f766e; pointer-events:auto;">
+                                            📅 Appointment Date * <span
+                                                style="background:#0d9488;color:#fff;padding:2px 7px;border-radius:999px;font-size:0.7rem;margin-left:4px;">Important</span>
+                                        </label>
+                                        <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                                            <button type="button" class="doc-date-pill"
+                                                id="formApptTodayBtn">Today</button>
+                                            <button type="button" class="doc-date-pill"
+                                                id="formApptTomorrowBtn">Tomorrow</button>
+                                        </div>
+                                    </div>
+                                    <input type="date" id="registrationDate" name="registrationDate" required
+                                        style="background:#fff;">
+                                    <div style="font-size:0.75rem; color:#0f766e; font-weight:600; margin-top:5px;"
+                                        id="formApptDateHint">
+                                        Shows this patient card on the Doctor Page under the selected Appointment Date.
+                                        Future dates (tomorrow onwards) also connect to Schedule.
+                                    </div>
+                                </div>
+                                <div class="input-group">
+                                    <select id="gender" name="gender" required>
+                                        <option value="" disabled selected>Select Gender</option>
+                                        <option value="Male">Male</option>
+                                        <option value="Female">Female</option>
+                                        <option value="Other">Other (Enter Manually...)</option>
+                                    </select>
+                                    <label for="gender" class="active-label">Gender</label>
+                                </div>
+                                <div class="input-group" id="genderCustomGroup" style="display: none;">
+                                    <input type="text" id="genderCustom" name="genderCustom" placeholder=" ">
+                                    <label for="genderCustom">Specify Gender Manually</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Section 2: Clinical & Intake Information -->
+                        <div class="form-section">
+                            <h2><span class="icon">📋</span> Medical &amp; Intake Details</h2>
+
+                            <div class="input-grid">
+                                <div class="input-group full-width">
+                                    <select id="medicalHistorySelect" name="medicalHistorySelect">
+                                        <option value="" selected>No Significant Medical History</option>
+                                        <option value="Diabetes">Diabetes Mellitus</option>
+                                        <option value="Hypertension">Hypertension (High BP)</option>
+                                        <option value="Diabetes & Hypertension">Diabetes & Hypertension</option>
+                                        <option value="Cardiac Condition">Cardiac / Heart Condition</option>
+                                        <option value="Asthma / Respiratory">Asthma / Respiratory</option>
+                                        <option value="Bleeding Disorder">Bleeding / Clotting Disorder</option>
+                                        <option value="Thyroid Disorder">Thyroid Disorder</option>
+                                        <option value="Epilepsy / Seizures">Epilepsy / Seizures</option>
+                                        <option value="Kidney / Liver Disease">Kidney / Liver Disease</option>
+                                        <option value="Other">Other Condition (Specify below)</option>
+                                    </select>
+                                    <label for="medicalHistorySelect" class="active-label">Medical History
+                                        Option</label>
+                                </div>
+                                <div class="input-group full-width" id="medicalHistoryInputGroup">
+                                    <input type="text" id="medicalHistory" name="medicalHistory" placeholder=" ">
+                                    <label for="medicalHistory">Medical History / Clinical Notes</label>
+                                </div>
+                                <div class="input-group full-width">
+                                    <input type="text" id="drugAllergies" name="drugAllergies" placeholder=" ">
+                                    <label for="drugAllergies">Drug Allergies (e.g. Penicillin, Sulfa, NSAIDs, Local
+                                        Anesthesia)</label>
+                                </div>
+                                <div class="input-group full-width" id="chiefComplaintGroup">
+                                    <input type="text" id="chiefComplaint" name="chiefComplaint" placeholder=" ">
+                                    <label for="chiefComplaint">Chief Complaint / Reason for Visit</label>
+                                </div>
+                                <div class="input-group">
+                                    <input type="date" id="lastVisitDate" name="lastVisitDate" placeholder=" ">
+                                    <label for="lastVisitDate" class="active-label">Date of Last Clinic Visit</label>
+                                </div>
+                                <div class="input-group">
+                                    <select id="doctorSelect">
+                                        <option value="" disabled selected>Select Attending Doctor</option>
+                                        <optgroup label="Doctors">
+                                            <option value="Dr. Jeswin Jose BDS">Dr. Jeswin Jose BDS (Doctor)</option>
+                                            <option value="Dr. Olevia Emmatty Joseph BDS">Dr. Olevia Emmatty Joseph BDS
+                                                (Doctor)</option>
+                                            <option value="Dr. Antony Davis BDS">Dr. Antony Davis BDS (Doctor)</option>
+                                        </optgroup>
+                                        <optgroup label="Consultant Specialists">
+                                            <option value="Dr. Megha Manjunath MDS (Dept.of Orthodontics)">Dr. Megha
+                                                Manjunath MDS - Dept.of Orthodontics (പല്ല് നിരയാക്കുന്ന വിഭാഗം)
+                                            </option>
+                                            <option value="Dr. Akshay.M MDS (Dept.of Oral Surgery)">Dr. Akshay.M MDS -
+                                                Dept.of Oral Surgery (മുഖ താടിയെല്ല് ശസ്ത്രക്രിയ വിഭാഗം)</option>
+                                            <option value="Dr. Jimmy George MDS (Dept.of Endodontics)">Dr. Jimmy George
+                                                MDS - Dept.of Endodontics (ദന്തവേരുചികിത്സാ വിഭാഗം)</option>
+                                            <option value="Dr. Reji Gopalan MDS (Dept.of Prosthodontics)">Dr. Reji
+                                                Gopalan MDS - Dept.of Prosthodontics (കൃത്രിമ ദന്തരൂപകല്പന വിഭാഗം)
+                                            </option>
+                                            <option value="Dr. Amritha Prabhakar MDS (Dept.of Pedodontics)">Dr. Amritha
+                                                Prabhakar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)
+                                            </option>
+                                            <option value="Dr. Anurag Vinod Kumar MDS (Dept.of Pedodontics)">Dr. Anurag
+                                                Vinod Kumar MDS - Dept.of Pedodontics (കുട്ടികളുടെ ദന്തരോഗ വിഭാഗം)
+                                            </option>
+                                            <option value="Dr. Sharath MDS (Dept.of Periodontics)">Dr. Sharath MDS -
+                                                Dept.of Periodontics</option>
+                                        </optgroup>
+                                        <option value="Other">Other / Type Doctor Name Manually...</option>
+                                    </select>
+                                    <label for="doctorSelect" class="active-label">Doctor Consulted</label>
+                                </div>
+                                <div class="input-group" id="doctorConsultedGroup" style="display: none;">
+                                    <input type="text" id="doctorConsulted" name="doctorConsulted" placeholder=" ">
+                                    <label for="doctorConsulted">Type Doctor Name Manually</label>
+                                </div>
+                            </div>
+
+                            <div
+                                style="margin-top: 1rem; padding: 0.85rem 1rem; background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 10px; font-size: 0.85rem; color: #0f766e; display: flex; align-items: center; gap: 0.6rem;">
+                                <span style="font-size: 1.15rem;">🩺</span>
+                                <span><strong>Staff Intake Step:</strong> Save patient details here. The
+                                    <strong>Doctor</strong> will enter treatment details, billing charges, generate the
+                                    invoice, and mark the visit completed on the <strong>Doctor Treatments</strong>
+                                    page.</span>
+                            </div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" class="submit-btn" id="submitBtn">
+                                <span class="btn-text">Save Patient Details</span>
+                                <div class="loader" id="btnLoader" style="display: none;"></div>
+                            </button>
+                        </div>
+
+                        <div id="formMessage" class="form-message"></div>
+                    </form>
+                </main>
+            </div><!-- /.container -->
         </div><!-- /.app-main-content -->
     </div><!-- /.app-layout -->
 
@@ -371,18 +437,21 @@
                 <h3><span>🧾</span> Patient Invoice Receipt</h3>
                 <button type="button" class="btn-close-modal" id="closeInvoiceModalBtn">&times;</button>
             </div>
-            
+
             <div class="invoice-paper" id="invoicePaper">
                 <div class="ref-inv-wrapper">
                     <!-- Clinic Header -->
                     <div class="ref-inv-header">
                         <div class="ref-inv-header-left">
                             <div class="ref-inv-clinic-title">MANJALY MULTI SPECIALITY DENTAL CARE</div>
-                            <div class="ref-inv-clinic-addr">Near MJ Supermarket ,Valakkavu Mulayam p.o,Thrissur,Kerala-680751</div>
+                            <div class="ref-inv-clinic-addr">Near MJ Supermarket ,Valakkavu Mulayam
+                                p.o,Thrissur,Kerala-680751</div>
                             <div class="ref-inv-clinic-phone">Mobile: 6238497517,9072467117</div>
                         </div>
                         <div class="ref-inv-header-right">
-                            <img src="assets/img/logo.png" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_LOGO_BASE64){this.src=window.INVOICE_LOGO_BASE64;}else{this.src='assets/logo.png';}" alt="Manjaly Dental Care Logo" class="ref-inv-logo" id="invModalLogo">
+                            <img src="assets/img/logo.png"
+                                onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_LOGO_BASE64){this.src=window.INVOICE_LOGO_BASE64;}else{this.src='assets/logo.png';}"
+                                alt="Manjaly Dental Care Logo" class="ref-inv-logo" id="invModalLogo">
                         </div>
                     </div>
 
@@ -391,15 +460,24 @@
                     <!-- Metadata Header -->
                     <div class="ref-inv-meta-row">
                         <div class="ref-inv-meta-left">
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span></div>
-                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Bill No</span><span
+                                    class="ref-sep">:</span><span class="ref-val" id="invModalNumber">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Name</span><span
+                                    class="ref-sep">:</span><span class="ref-val" id="invModalPatientName">-</span>
+                            </div>
+                            <div class="ref-inv-meta-line" id="invModalPhoneRow"><span class="ref-lbl">Phone</span><span
+                                    class="ref-sep">:</span><span class="ref-val" id="invModalPhone">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Address</span><span
+                                    class="ref-sep">:</span><span class="ref-val" id="invModalAddress">-</span></div>
                         </div>
                         <div class="ref-inv-meta-right">
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
-                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
-                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val" id="invModalDoctor">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">Date</span><span
+                                    class="ref-sep">:</span><span class="ref-val" id="invModalDate">-</span></div>
+                            <div class="ref-inv-meta-line"><span class="ref-lbl">OP No</span><span
+                                    class="ref-sep">:</span><span class="ref-val" id="invModalOpNumber">-</span></div>
+                            <div class="ref-inv-meta-line" id="invModalDoctorRow"><span
+                                    class="ref-lbl">Doctor</span><span class="ref-sep">:</span><span class="ref-val"
+                                    id="invModalDoctor">-</span></div>
                         </div>
                     </div>
 
@@ -428,11 +506,13 @@
                                 <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
                             </tr>
-                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
+                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow"
+                                style="display: none;">
                                 <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
                             </tr>
-                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
+                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow"
+                                style="display: none;">
                                 <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
                             </tr>
@@ -442,28 +522,36 @@
                     <!-- Footer: Hospital Seal, Company text, Signature & Seal -->
                     <div class="ref-inv-footer">
                         <div class="ref-inv-footer-seal">
-                            <img src="assets/img/Hospital Seal.jpg" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_HOSPITAL_SEAL_BASE64){this.src=window.INVOICE_HOSPITAL_SEAL_BASE64;}else{this.src='assets/Hospital Seal.jpg';}" alt="Authorized Hospital Seal" class="ref-inv-hosp-seal" id="invModalSeal">
+                            <img src="assets/img/Hospital Seal.jpg"
+                                onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_HOSPITAL_SEAL_BASE64){this.src=window.INVOICE_HOSPITAL_SEAL_BASE64;}else{this.src='assets/Hospital Seal.jpg';}"
+                                alt="Authorized Hospital Seal" class="ref-inv-hosp-seal" id="invModalSeal">
                         </div>
                         <div class="ref-inv-footer-company">
                             FOR MANJALY MULTI SPECIALITY DENTAL CARE
                         </div>
                         <div class="ref-inv-footer-sign">
                             <div class="ref-inv-sign-wrap">
-                                <img src="assets/img/sign.jpg" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_SIGN_BASE64){this.src=window.INVOICE_SIGN_BASE64;}else{this.src='assets/sign.jpg';}" alt="Doctor Signature" class="ref-inv-sign-img" id="invModalSign">
-                                <img src="assets/img/drseal.jpg" onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_DR_SEAL_BASE64){this.src=window.INVOICE_DR_SEAL_BASE64;}else{this.src='assets/drseal.jpg';}" alt="Doctor Seal" class="ref-inv-drseal-img" id="invModalDrSeal">
+                                <img src="assets/img/sign.jpg"
+                                    onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_SIGN_BASE64){this.src=window.INVOICE_SIGN_BASE64;}else{this.src='assets/sign.jpg';}"
+                                    alt="Doctor Signature" class="ref-inv-sign-img" id="invModalSign">
+                                <img src="assets/img/drseal.jpg"
+                                    onerror="this.onerror=null; if(typeof window!=='undefined'&&window.INVOICE_DR_SEAL_BASE64){this.src=window.INVOICE_DR_SEAL_BASE64;}else{this.src='assets/drseal.jpg';}"
+                                    alt="Doctor Seal" class="ref-inv-drseal-img" id="invModalDrSeal">
                             </div>
                         </div>
                     </div>
                 </div>
 
                 <div class="inv-drive-notice" id="invDriveNotice" style="display: none; margin-top: 1rem;">
-                    <span>📁</span> 
-                    <span>Stored in Google Drive: <a href="#" target="_blank" id="invDriveLink">Open File in Google Drive</a></span>
+                    <span>📁</span>
+                    <span>Stored in Google Drive: <a href="#" target="_blank" id="invDriveLink">Open File in Google
+                            Drive</a></span>
                 </div>
             </div>
 
             <div class="modal-footer-actions">
-                <button type="button" class="btn-bw-toggle" id="toggleBwModeBtn" title="Toggle Black & White print preview">
+                <button type="button" class="btn-bw-toggle" id="toggleBwModeBtn"
+                    title="Toggle Black & White print preview">
                     <span>🌓</span> B&W Mode
                 </button>
                 <button type="button" class="btn-whatsapp-inv" id="shareWhatsappBtn">
@@ -490,9 +578,11 @@
                 <button type="button" class="btn-close-modal" id="closeRevisitPickerBtn">&times;</button>
             </div>
             <div style="padding: 1.25rem 1.5rem;">
-                <input type="text" id="revisitPickerSearchInput" placeholder="Search by Name, Phone, or OP Number..." autocomplete="off"
+                <input type="text" id="revisitPickerSearchInput" placeholder="Search by Name, Phone, or OP Number..."
+                    autocomplete="off"
                     style="width: 100%; padding: 0.7rem 1rem; border: 1.5px solid #cbd5e1; border-radius: 10px; font-size: 0.95rem; margin-bottom: 1rem; box-sizing: border-box;">
-                <div id="revisitPickerList" style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 52vh; overflow-y: auto;">
+                <div id="revisitPickerList"
+                    style="display: flex; flex-direction: column; gap: 0.6rem; max-height: 52vh; overflow-y: auto;">
                     <div style="text-align: center; padding: 1.5rem; color: #64748b;">Loading patients...</div>
                 </div>
             </div>
@@ -507,4 +597,5 @@
     <script src="sidebar.js"></script>
     <script src="script.js"></script>
 </body>
+
 </html>

@@ -842,6 +842,7 @@ class ApiService {
                   if (vTreatCharge <= 0 && vTot > otherSum) {
                     vTreatCharge = vTot - otherSum;
                   }
+                  final effectiveVTot = vTot > 0 ? vTot : (vConsult + vXray + vPharm + vTreatCharge + customSum);
                   final vTreatNos = (v['treatmentNos'] as num?)?.toInt() ?? int.tryParse(v['treatmentNos']?.toString() ?? '') ?? 1;
                   final vTreatRate = (v['treatmentRate'] as num?)?.toDouble() ?? double.tryParse(v['treatmentRate']?.toString() ?? '') ?? (vTreatNos > 0 ? (vTreatCharge / vTreatNos) : vTreatCharge);
 
@@ -855,7 +856,7 @@ class ApiService {
                     treatment: vTreatDesc,
                     invoiceId: vInvNo.isNotEmpty ? vInvNo : (vStatusStr == 'Pending' ? '' : 'INV-SHEET'),
                     status: vStatusStr,
-                    amount: vTot,
+                    amount: effectiveVTot,
                     consultationCharge: vConsult,
                     xrayCharge: vXray,
                     pharmacyCharge: vPharm,
@@ -868,7 +869,7 @@ class ApiService {
                     customCharges: vCustoms,
                   ));
 
-                  if (vInvNo.isNotEmpty && !vInvNo.toLowerCase().contains('sheet') && !isDummyInvoice(vInvNo, name)) {
+                  if (effectiveVTot > 0 && vInvNo.isNotEmpty && !vInvNo.toLowerCase().contains('sheet') && !isDummyInvoice(vInvNo, name)) {
                     final visitInv = Invoice(
                       id: vInvNo,
                       patientName: name,
@@ -885,7 +886,7 @@ class ApiService {
                       treatmentNos: vTreatNos > 0 ? vTreatNos : 1,
                       treatmentRate: vTreatRate,
                       customCharges: vCustoms,
-                      totalAmount: vTot,
+                      totalAmount: effectiveVTot,
                       advancePayment: vAdvance,
                       balanceRemaining: vBalance,
                       paymentMode: vPayMode,
@@ -1337,6 +1338,23 @@ class ApiService {
                 final st = item['status'].toString().trim();
                 appointments[existingIdx].status = st == 'Scheduled' ? 'Upcoming' : st;
               }
+            } else {
+              final rawDate = normalizeYmd(item['date']?.toString() ?? '');
+              if (rawDate.isNotEmpty) {
+                final rawTime = (item['time'] ?? '10:00').toString().trim();
+                final st = (item['status'] ?? 'Upcoming').toString().trim();
+                appointments.add(Appointment(
+                  id: aptId,
+                  patientName: pName,
+                  phone: phone,
+                  doctor: (item['doctor'] ?? 'Dr. Jeswin Jose BDS').toString().trim(),
+                  date: rawDate,
+                  timeSlot: rawTime.contains('AM') || rawTime.contains('PM') ? rawTime : '$rawTime AM',
+                  reason: (item['reason'] ?? 'General Consultation & Checkup').toString().trim(),
+                  status: st == 'Scheduled' ? 'Upcoming' : st,
+                  notes: (item['notes'] ?? '').toString().trim(),
+                ));
+              }
             }
           }
         }
@@ -1476,6 +1494,7 @@ class ApiService {
             final balAmt = double.tryParse(rawBalance.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0;
             final customSum = customs.fold<double>(0.0, (s, c) => s + c.amount);
             final total = (rawTot != null && rawTot > 0) ? rawTot : (consult + xray + pharm + tCharge + customSum);
+            if (total <= 0) continue;
             final payMode = rawPayMode.isNotEmpty ? rawPayMode : 'Cash';
 
             final knownCharges = consult + xray + pharm + customSum;

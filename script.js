@@ -31,11 +31,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const bannerNewPatientBtn = document.getElementById('bannerNewPatientBtn');
     const bannerApptDateInput = document.getElementById('bannerApptDateInput');
     const bannerApptDatePreview = document.getElementById('bannerApptDatePreview');
+    const bannerApptScheduleNote = document.getElementById('bannerApptScheduleNote');
     const bannerApptTodayBtn = document.getElementById('bannerApptTodayBtn');
     const bannerApptTomorrowBtn = document.getElementById('bannerApptTomorrowBtn');
     const bannerSaveApptDateBtn = document.getElementById('bannerSaveApptDateBtn');
     const formApptTodayBtn = document.getElementById('formApptTodayBtn');
     const formApptTomorrowBtn = document.getElementById('formApptTomorrowBtn');
+    const formApptDateHint = document.getElementById('formApptDateHint');
 
     // Personal & Intake Elements
     const fullNameInput = document.getElementById('fullName');
@@ -81,6 +83,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const tomorrow = getOffsetDateYmd(1);
         if (formApptTodayBtn) formApptTodayBtn.classList.toggle('active', val === today);
         if (formApptTomorrowBtn) formApptTomorrowBtn.classList.toggle('active', val === tomorrow);
+        if (formApptDateHint) {
+            formApptDateHint.textContent = (val && val > today)
+                ? '✓ Future date (> today): Appears on Doctor page AND connects to Schedule.'
+                : 'Today\'s visit appears on Doctor page only (future dates from tomorrow onwards connect to Schedule).';
+        }
     }
 
     if (registrationDateInput && !registrationDateInput.value) {
@@ -703,6 +710,11 @@ document.addEventListener('DOMContentLoaded', () => {
         const tomorrow = getOffsetDateYmd(1);
         if (bannerApptTodayBtn) bannerApptTodayBtn.classList.toggle('active', norm === today);
         if (bannerApptTomorrowBtn) bannerApptTomorrowBtn.classList.toggle('active', norm === tomorrow);
+        if (bannerApptScheduleNote) {
+            bannerApptScheduleNote.textContent = norm > today
+                ? '✓ Connected to Appointments Schedule page (future date).'
+                : 'Today\'s walk-in stays on Doctor queue (Schedule connects future dates from tomorrow onwards).';
+        }
     }
 
     function showSuccessBanner(patientData, synced) {
@@ -943,6 +955,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Save locally immediately as Pending for Doctor
         C.upsertLocalPatient(data, null);
+        // Connect future Appointment Dates (> today) automatically to Schedule page
+        C.syncIntakeAppointmentToSchedule(data).catch(() => {});
         cachedDirectoryPatients = C.getCachedSnapshot().patients || cachedDirectoryPatients;
 
         let syncedOnline = false;

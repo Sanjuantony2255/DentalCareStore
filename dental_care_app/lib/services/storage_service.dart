@@ -126,6 +126,7 @@ class StorageService extends ChangeNotifier {
       await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients);
       await _applySavedAppointmentDateOverrides(_patients);
+      _deduplicatePatientVisits(_patients);
     } catch (e) {
       _patients.clear();
       _appointments.clear();
@@ -138,6 +139,45 @@ class StorageService extends ChangeNotifier {
 
     // Auto-sync with connected Google Sheet in background
     syncWithCloud();
+  }
+
+  void _deduplicatePatientVisits(List<Patient> targetPatients) {
+    for (int pIdx = 0; pIdx < targetPatients.length; pIdx++) {
+      final pat = targetPatients[pIdx];
+      if (pat.visits.length <= 1) continue;
+      final billedVisits = pat.visits.where((v) => v.amount > 0 || !ApiService.isPlaceholderInvoiceId(v.invoiceId)).toList();
+      if (billedVisits.isEmpty) continue;
+
+      final billedVisitIds = billedVisits.map((v) => v.visitId.trim()).where((id) => id.isNotEmpty).toSet();
+      final billedDates = billedVisits
+          .map((v) => ApiService.normalizeYmd(v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date))
+          .where((d) => d.isNotEmpty)
+          .toSet();
+
+      final filtered = <VisitRecord>[];
+      for (final v in pat.visits) {
+        final isUnbilled = v.amount <= 0 && ApiService.isPlaceholderInvoiceId(v.invoiceId);
+        if (isUnbilled) {
+          final vid = v.visitId.trim();
+          final vDate = ApiService.normalizeYmd(v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date);
+          final sameVidAsBilled = vid.isNotEmpty && billedVisitIds.contains(vid);
+          final ghostEmptyVidSameDate = vid.isEmpty && vDate.isNotEmpty && billedDates.contains(vDate);
+          if (sameVidAsBilled || ghostEmptyVidSameDate) {
+            continue;
+          }
+        }
+        filtered.add(v);
+      }
+
+      if (filtered.length != pat.visits.length) {
+        final totBilled = filtered.fold<double>(0.0, (s, v) => s + v.amount);
+        targetPatients[pIdx] = pat.copyWith(
+          visits: filtered,
+          totalVisits: filtered.length,
+          totalBilled: totBilled,
+        );
+      }
+    }
   }
 
   Future<void> _savePendingIntakeVisit(Patient patient, VisitRecord visit) async {
@@ -206,7 +246,20 @@ class StorageService extends ChangeNotifier {
           final iDate = (item['visitDate'] ?? '').toString().trim();
           return samePat && (targetDate.isEmpty || iDate.isEmpty || iDate == targetDate);
         });
-        if (idx >= 0) list.removeAt(idx);
+        if (idx >= 0) {
+          list.removeAt(idx);
+        } else if (targetVid.isEmpty && targetDate.isEmpty) {
+          final latestIdx = list.lastIndexWhere((item) {
+            final pMap = item['patient'] is Map ? Map<String, dynamic>.from(item['patient'] as Map) : <String, dynamic>{};
+            return ApiService.samePatientIdentity(
+              patient,
+              name: (pMap['name'] ?? '').toString(),
+              phone: (pMap['phone'] ?? '').toString(),
+              opNumber: (pMap['opNumber'] ?? '').toString(),
+            );
+          });
+          if (latestIdx >= 0) list.removeAt(latestIdx);
+        }
       }
       await prefs.setString('manjaly_pending_intake_visits', jsonEncode(list));
     } catch (_) {}
@@ -864,6 +917,7 @@ class StorageService extends ChangeNotifier {
       await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients, pendingStatusUpdates);
       await _applySavedAppointmentDateOverrides(_patients, pendingDateUpdates);
+      _deduplicatePatientVisits(_patients);
 
       if (appointmentsCloudOk) {
         final prevAppointments = List<Appointment>.from(_appointments);
@@ -1180,10 +1234,76 @@ class StorageService extends ChangeNotifier {
     for (final v in patient.visits) {
       if (v.status.trim().toLowerCase() == 'pending') {
         await _savePendingIntakeVisit(patient, v);
+        await syncIntakeAppointmentToSchedule(patient: patient, visit: v);
       }
     }
+    _deduplicatePatientVisits(_patients);
     await _persist();
     notifyListeners();
+  }
+
+  /// Automatically connects future Appointment Dates (> today, i.e., next day onwards) to the Schedule page.
+  /// Today's / walk-in dates are intentionally NOT added to the Schedule page.
+  Future<void> syncIntakeAppointmentToSchedule({
+    required Patient patient,
+    required VisitRecord visit,
+  }) async {
+    final todayYmd = DateFormat('yyyy-MM-dd').format(DateTime.now());
+    final rawAppt = visit.appointmentDate.trim().isNotEmpty ? visit.appointmentDate : visit.date;
+    final apptYmd = ApiService.normalizeYmd(rawAppt);
+    final vid = visit.visitId.trim();
+    final refTag = vid.isNotEmpty ? 'VisitRef:$vid' : '';
+
+    final refIdx = refTag.isNotEmpty ? _appointments.indexWhere((a) => a.notes.contains(refTag)) : -1;
+
+    if (apptYmd.isEmpty || apptYmd.compareTo(todayYmd) <= 0) {
+      // Do not connect today's or past dates to Schedule; clean up if an earlier future draft was moved back to Today.
+      if (refIdx >= 0 && _appointments[refIdx].status != 'Completed') {
+        _appointments.removeAt(refIdx);
+        await _persist();
+        notifyListeners();
+      }
+      return;
+    }
+
+    final samePatDateIdx = _appointments.indexWhere((a) =>
+        a.status != 'Cancelled' &&
+        ApiService.normalizeYmd(a.date) == apptYmd &&
+        ApiService.samePatientIdentity(patient, name: a.patientName, phone: a.phone, opNumber: a.opNumber));
+
+    final effectiveDoc = visit.doctor.trim().isNotEmpty
+        ? visit.doctor.trim()
+        : (patient.doctor.trim().isNotEmpty ? patient.doctor.trim() : 'Dr. Jeswin Jose BDS');
+    final reason = visit.chiefComplaint.trim().isNotEmpty
+        ? visit.chiefComplaint.trim()
+        : (patient.diseaseHistory.trim().isNotEmpty ? patient.diseaseHistory.trim() : 'Follow-up / Consultation');
+    final notesText = refTag.isNotEmpty ? 'Scheduled via Registration ($refTag)' : 'Scheduled via Registration';
+
+    if (refIdx >= 0) {
+      final existing = _appointments[refIdx];
+      if (ApiService.normalizeYmd(existing.date) != apptYmd) {
+        await rescheduleAppointment(existing.id, apptYmd, existing.timeSlot, effectiveDoc, notesText);
+      }
+      return;
+    }
+
+    if (samePatDateIdx >= 0) {
+      return;
+    }
+
+    final apt = Appointment(
+      id: 'APT-LOCAL-${vid.isNotEmpty ? vid : DateTime.now().millisecondsSinceEpoch}',
+      opNumber: patient.opNumber,
+      patientName: patient.name,
+      phone: patient.phone,
+      doctor: effectiveDoc,
+      date: apptYmd,
+      timeSlot: '10:00 AM',
+      reason: reason,
+      status: 'Upcoming',
+      notes: notesText,
+    );
+    await saveAppointment(apt);
   }
 
   Future<void> saveAppointment(Appointment apt) async {
@@ -1232,13 +1352,23 @@ class StorageService extends ChangeNotifier {
     }
   }
 
-  Future<void> saveInvoice(Invoice invoice, {String visitId = '', String? visitStatus}) async {
+  Future<void> saveInvoice(
+    Invoice invoice, {
+    String visitId = '',
+    String? visitStatus,
+    int visitIndex = -1,
+    String visitDate = '',
+  }) async {
     final idx = _invoices.indexWhere((i) => i.id == invoice.id);
     if (idx >= 0) {
       _invoices[idx] = invoice;
     } else {
       _invoices.insert(0, invoice);
     }
+
+    final normTargetDate = ApiService.normalizeYmd(visitDate.isNotEmpty ? visitDate : invoice.date);
+    String resolvedEffectiveApptDate = normTargetDate;
+    String resolvedVisitId = visitId.trim();
 
     // Also update or link to existing patient safely without cross-linking different patients
     final pIdx = _patients.indexWhere((p) {
@@ -1259,17 +1389,44 @@ class StorageService extends ChangeNotifier {
       if (_patients[pIdx].opNumber.isEmpty && invoice.opNumber.isNotEmpty) {
         _patients[pIdx] = _patients[pIdx].copyWith(opNumber: invoice.opNumber);
       }
+      final visits = _patients[pIdx].visits;
       int existingVisitIdx = -1;
-      if (visitId.isNotEmpty) {
-        existingVisitIdx = _patients[pIdx].visits.indexWhere((v) => v.visitId == visitId);
+      if (resolvedVisitId.isNotEmpty) {
+        existingVisitIdx = visits.indexWhere((v) => v.visitId == resolvedVisitId);
       }
-      if (existingVisitIdx < 0 && invoice.id.isNotEmpty) {
-        existingVisitIdx = _patients[pIdx].visits.indexWhere((v) => v.invoiceId == invoice.id);
+      if (existingVisitIdx < 0 && invoice.id.isNotEmpty && !ApiService.isPlaceholderInvoiceId(invoice.id)) {
+        existingVisitIdx = visits.indexWhere((v) => v.invoiceId == invoice.id);
+      }
+      if (existingVisitIdx < 0 && visitIndex >= 0 && visitIndex < visits.length) {
+        final cand = visits[visitIndex];
+        final cStat = cand.status.trim().toLowerCase();
+        if (cStat != 'completed' && cStat != 'removed') {
+          existingVisitIdx = visitIndex;
+        }
+      }
+      if (existingVisitIdx < 0 && normTargetDate.isNotEmpty) {
+        existingVisitIdx = visits.indexWhere((v) {
+          final st = v.status.trim().toLowerCase();
+          final vd = ApiService.normalizeYmd(v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date);
+          return (vd == normTargetDate || ApiService.normalizeYmd(v.date) == normTargetDate) &&
+              v.amount <= 0 &&
+              ApiService.isPlaceholderInvoiceId(v.invoiceId) &&
+              st != 'completed' &&
+              st != 'removed';
+        });
       }
       if (existingVisitIdx < 0) {
+        existingVisitIdx = visits.indexWhere((v) =>
+            v.status.trim().toLowerCase() == 'pending' &&
+            v.amount <= 0 &&
+            ApiService.isPlaceholderInvoiceId(v.invoiceId));
+      }
+
+      if (existingVisitIdx < 0) {
         final newV = VisitRecord(
-          visitId: visitId,
+          visitId: resolvedVisitId,
           date: invoice.date,
+          appointmentDate: resolvedEffectiveApptDate.isNotEmpty ? resolvedEffectiveApptDate : invoice.date,
           doctor: invoice.doctor,
           notes: invoice.notes.isNotEmpty ? invoice.notes : (invoice.treatment.isNotEmpty ? invoice.treatment : 'Clinical consultation & billing'),
           treatment: invoice.treatment,
@@ -1287,12 +1444,20 @@ class StorageService extends ChangeNotifier {
           paymentMode: invoice.paymentMode,
           customCharges: invoice.customCharges,
         );
-        _patients[pIdx].visits.insert(0, newV);
+        visits.insert(0, newV);
       } else {
-        final ev = _patients[pIdx].visits[existingVisitIdx];
+        final ev = visits[existingVisitIdx];
+        if (ev.visitId.trim().isNotEmpty && resolvedVisitId.isEmpty) {
+          resolvedVisitId = ev.visitId.trim();
+        }
+        final keptApptDate = ev.appointmentDate.trim().isNotEmpty
+            ? ev.appointmentDate.trim()
+            : (resolvedEffectiveApptDate.isNotEmpty ? resolvedEffectiveApptDate : ev.date);
+        resolvedEffectiveApptDate = ApiService.normalizeYmd(keptApptDate);
         final nextStatus = visitStatus ?? (ev.status == 'Completed' ? 'Completed' : 'Invoice Generated');
-        _patients[pIdx].visits[existingVisitIdx] = ev.copyWith(
-          visitId: visitId.isNotEmpty ? visitId : ev.visitId,
+        visits[existingVisitIdx] = ev.copyWith(
+          visitId: ev.visitId.trim().isNotEmpty ? ev.visitId : resolvedVisitId,
+          appointmentDate: keptApptDate,
           doctor: invoice.doctor.isNotEmpty ? invoice.doctor : ev.doctor,
           notes: invoice.treatment.isNotEmpty ? invoice.treatment : (invoice.notes.isNotEmpty ? invoice.notes : ev.notes),
           treatment: invoice.treatment.isNotEmpty ? invoice.treatment : ev.treatment,
@@ -1311,28 +1476,38 @@ class StorageService extends ChangeNotifier {
           amount: invoice.totalAmount,
         );
       }
-      _patients[pIdx].totalVisits = _patients[pIdx].visits.length;
-      _patients[pIdx].totalBilled = _patients[pIdx].visits.fold<double>(0.0, (s, v) => s + v.amount);
+      _patients[pIdx].totalVisits = visits.length;
+      _patients[pIdx].totalBilled = visits.fold<double>(0.0, (s, v) => s + v.amount);
       if (invoice.treatment.isNotEmpty) {
         _patients[pIdx] = _patients[pIdx].copyWith(diseaseHistory: invoice.treatment);
       }
     }
 
-    await _removePendingIntakeVisit(
-      patient: pIdx >= 0
-          ? _patients[pIdx]
-          : Patient(
-              id: '',
-              opNumber: invoice.opNumber,
-              name: invoice.patientName,
-              phone: invoice.phone,
-              gender: '',
-              doctor: invoice.doctor,
-              registrationDate: invoice.date,
-            ),
-      visitId: visitId,
-      visitDate: invoice.date,
+    final targetPatient = pIdx >= 0
+        ? _patients[pIdx]
+        : Patient(
+            id: '',
+            opNumber: invoice.opNumber,
+            name: invoice.patientName,
+            phone: invoice.phone,
+            gender: '',
+            doctor: invoice.doctor,
+            registrationDate: invoice.date,
+          );
+    final effectiveStatus = visitStatus ?? 'Invoice Generated';
+    await _saveVisitStatusOverride(
+      patient: targetPatient,
+      visitId: resolvedVisitId,
+      invoiceId: invoice.id,
+      visitDate: resolvedEffectiveApptDate.isNotEmpty ? resolvedEffectiveApptDate : invoice.date,
+      status: effectiveStatus,
     );
+    await _removePendingIntakeVisit(
+      patient: targetPatient,
+      visitId: resolvedVisitId,
+      visitDate: resolvedEffectiveApptDate.isNotEmpty ? resolvedEffectiveApptDate : invoice.date,
+    );
+    _deduplicatePatientVisits(_patients);
     await _persist();
     notifyListeners();
   }
@@ -1560,6 +1735,28 @@ class StorageService extends ChangeNotifier {
       previousDate: normPrevDate,
       appointmentDate: normApptDate,
     );
+
+    // Sync Schedule page connection: only future dates (> today) connect to Schedule; today walk-ins stay off Schedule.
+    VisitRecord updatedVisitRef = VisitRecord(
+      visitId: visitId,
+      date: normPrevDate.isNotEmpty ? normPrevDate : normApptDate,
+      appointmentDate: normApptDate,
+      doctor: patient.doctor,
+      notes: '',
+      chiefComplaint: patient.diseaseHistory,
+      invoiceId: invoiceId,
+      status: 'Pending',
+      amount: 0,
+    );
+    if (pIdx >= 0 && _patients[pIdx].visits.isNotEmpty) {
+      final matched = _patients[pIdx].visits.where((v) =>
+          (visitId.isNotEmpty && v.visitId == visitId) ||
+          ApiService.normalizeYmd(v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date) == normApptDate);
+      if (matched.isNotEmpty) {
+        updatedVisitRef = matched.first;
+      }
+    }
+    await syncIntakeAppointmentToSchedule(patient: pIdx >= 0 ? _patients[pIdx] : patient, visit: updatedVisitRef);
     if (res != null && res['status'] == 'success') {
       return res['updated'] != false;
     }

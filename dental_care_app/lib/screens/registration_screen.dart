@@ -854,21 +854,52 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         'Scheduled for Doctor Page: $activeApptDate',
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                       ),
+                      const SizedBox(height: 3),
+                      Text(
+                        activeApptDate.compareTo(todayStr) > 0
+                            ? '✓ Connected to Schedule page (future date).'
+                            : 'Today\'s visit is on Doctor queue only (Schedule connects future dates).',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: activeApptDate.compareTo(todayStr) > 0 ? const Color(0xFF047857) : const Color(0xFF475569),
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
                         children: [
                           ChoiceChip(
-                            label: const Text('Today', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            label: Text(
+                              'Today',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: activeApptDate == todayStr ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
                             selected: activeApptDate == todayStr,
-                            selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                            backgroundColor: Colors.white,
+                            selectedColor: AppTheme.primaryTeal,
+                            checkmarkColor: Colors.white,
+                            side: BorderSide(color: activeApptDate == todayStr ? AppTheme.primaryDark : const Color(0xFF94A3B8)),
                             onSelected: updatingAppt ? null : (_) => applyPostSaveApptDate(DateTime.now()),
                           ),
                           ChoiceChip(
-                            label: const Text('Tomorrow', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            label: Text(
+                              'Tomorrow',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: activeApptDate == tomorrowStr ? Colors.white : const Color(0xFF0F172A),
+                              ),
+                            ),
                             selected: activeApptDate == tomorrowStr,
-                            selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                            backgroundColor: Colors.white,
+                            selectedColor: AppTheme.primaryTeal,
+                            checkmarkColor: Colors.white,
+                            side: BorderSide(color: activeApptDate == tomorrowStr ? AppTheme.primaryDark : const Color(0xFF94A3B8)),
                             onSelected: updatingAppt
                                 ? null
                                 : (_) => applyPostSaveApptDate(DateTime.now().add(const Duration(days: 1))),
@@ -1240,16 +1271,50 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                               runSpacing: 6,
                               children: [
                                 ChoiceChip(
-                                  label: const Text('Today', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                  label: Text(
+                                    'Today',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: _dateController.text == DateFormat('yyyy-MM-dd').format(DateTime.now())
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
                                   selected: _dateController.text == DateFormat('yyyy-MM-dd').format(DateTime.now()),
-                                  selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                                  backgroundColor: Colors.white,
+                                  selectedColor: AppTheme.primaryTeal,
+                                  checkmarkColor: Colors.white,
+                                  side: BorderSide(
+                                    color: _dateController.text == DateFormat('yyyy-MM-dd').format(DateTime.now())
+                                        ? AppTheme.primaryDark
+                                        : const Color(0xFF94A3B8),
+                                  ),
                                   onSelected: (_) => _setAppointmentDateOffset(0),
                                 ),
                                 ChoiceChip(
-                                  label: const Text('Tomorrow', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                                  label: Text(
+                                    'Tomorrow',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: _dateController.text ==
+                                              DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1)))
+                                          ? Colors.white
+                                          : const Color(0xFF0F172A),
+                                    ),
+                                  ),
                                   selected: _dateController.text ==
                                       DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1))),
-                                  selectedColor: AppTheme.primaryTeal.withValues(alpha: 0.18),
+                                  backgroundColor: Colors.white,
+                                  selectedColor: AppTheme.primaryTeal,
+                                  checkmarkColor: Colors.white,
+                                  side: BorderSide(
+                                    color: _dateController.text ==
+                                            DateFormat('yyyy-MM-dd').format(DateTime.now().add(const Duration(days: 1)))
+                                        ? AppTheme.primaryDark
+                                        : const Color(0xFF94A3B8),
+                                  ),
                                   onSelected: (_) => _setAppointmentDateOffset(1),
                                 ),
                               ],
@@ -1272,9 +1337,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                               onTap: _selectRegistrationDate,
                             ),
                             const SizedBox(height: 6),
-                            const Text(
-                              'Patient card will appear under this Appointment Date on the Doctor page.',
-                              style: TextStyle(fontSize: 11.5, color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
+                            Text(
+                              _dateController.text.compareTo(DateFormat('yyyy-MM-dd').format(DateTime.now())) > 0
+                                  ? '✓ Future date (> today): Appears on Doctor page AND connects to Schedule page.'
+                                  : 'Patient card appears on Doctor page for this date. Future dates (tomorrow onwards) also connect to Schedule page.',
+                              style: const TextStyle(fontSize: 11.5, color: Color(0xFF0F766E), fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),

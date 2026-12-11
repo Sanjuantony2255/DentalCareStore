@@ -603,12 +603,41 @@
             const existing = patients[idx];
             const visits = Array.isArray(existing.visits) ? [...existing.visits] : [];
             const invKey = cleanInvKey(visitEntry.invoiceNo);
-            const vIdx = visits.findIndex(v =>
+            let vIdx = visits.findIndex(v =>
                 (visitEntry.visitId && v.visitId && v.visitId === visitEntry.visitId) ||
-                (invKey && cleanInvKey(v.invoiceNo) === invKey)
+                (!isPlaceholderInvKey(invKey) && cleanInvKey(v.invoiceNo) === invKey)
             );
-            if (vIdx >= 0) visits[vIdx] = { ...visits[vIdx], ...visitEntry };
-            else visits.unshift(visitEntry);
+            if (vIdx < 0 && resolvedStatus.toLowerCase() !== 'pending') {
+                const targetApptYmd = normalizeYmd(visitEntry.appointmentDate || visitEntry.date || visitEntry.timestamp);
+                vIdx = visits.findIndex(v => {
+                    const st = String(v.visitStatus || v.status || '').toLowerCase().trim();
+                    const vInv = cleanInvKey(v.invoiceNo);
+                    const vd = normalizeYmd(v.appointmentDate || v.date || v.timestamp);
+                    return (!targetApptYmd || !vd || vd === targetApptYmd) &&
+                        parseNum(v.totalAmount) <= 0 &&
+                        isPlaceholderInvKey(vInv) &&
+                        st !== 'completed' &&
+                        st !== 'removed';
+                });
+                if (vIdx < 0) {
+                    vIdx = visits.findIndex(v =>
+                        String(v.visitStatus || v.status || '').toLowerCase().trim() === 'pending' &&
+                        parseNum(v.totalAmount) <= 0 &&
+                        isPlaceholderInvKey(cleanInvKey(v.invoiceNo))
+                    );
+                }
+            }
+            if (vIdx >= 0) {
+                const prevV = visits[vIdx];
+                visits[vIdx] = {
+                    ...prevV,
+                    ...visitEntry,
+                    visitId: prevV.visitId || visitEntry.visitId,
+                    appointmentDate: visitEntry.appointmentDate || prevV.appointmentDate || visitEntry.date
+                };
+            } else {
+                visits.unshift(visitEntry);
+            }
 
             const invoices = Array.isArray(existing.invoices) ? [...existing.invoices] : [];
             if (normInv) {
@@ -775,7 +804,7 @@
                     address: colAddress >= 0 ? safeCell(r, colAddress) : '',
                     driveFileUrl: rawDrive
                 });
-                if (inv) invoices.push(inv);
+                if (inv && parseNum(inv.totalAmount) > 0) invoices.push(inv);
             }
             return { ok: true, items: invoices };
         } catch (_) {}
@@ -1169,10 +1198,10 @@
             }
         });
 
-        // 2. Merge & deduplicate all invoices (preferring richer charge breakdown)
+        // 2. Merge & deduplicate all invoices (preferring richer charge breakdown, skipping ₹0.00 intake placeholders)
         (rawInvoices || []).forEach(srcInv => {
             const norm = normalizeInvoiceRecord(srcInv);
-            if (!norm || isDummyInvoice(norm.invoiceNo, norm.fullName, norm.phone)) return;
+            if (!norm || parseNum(norm.totalAmount) <= 0 || isDummyInvoice(norm.invoiceNo, norm.fullName, norm.phone)) return;
 
             const key = cleanInvKey(norm.invoiceNo);
             const existing = invoices.find(i => {
@@ -1256,7 +1285,7 @@
                     matchedInv.treatmentCharge = matchedInv.totalAmount > other ? (matchedInv.totalAmount - other) : 0;
                     matchedInv.treatmentRate = matchedInv.treatmentNos > 0 && matchedInv.treatmentCharge > 0
                         ? (matchedInv.treatmentCharge / matchedInv.treatmentNos) : matchedInv.treatmentCharge;
-                } else if (vTot > 0 || !isPlaceholderInvKey(vKey)) {
+                } else if (vTot > 0) {
                     const synthNo = !isPlaceholderInvKey(vKey)
                         ? v.invoiceNo
                         : ('INV-' + (v.timestamp ? digitsOnly(v.timestamp).slice(0, 8) : (v.date ? v.date.replace(/-/g, '') : 'RECORD')) + '-' + String(_autoInvSeq++).padStart(3, '0'));
@@ -1269,7 +1298,7 @@
                         address: v.address || p.address || p.email || '',
                         opNumber: v.opNumber || p.opNumber || ''
                     }, p);
-                    if (newInv && !isDummyInvoice(newInv.invoiceNo, newInv.fullName, newInv.phone)) {
+                    if (newInv && parseNum(newInv.totalAmount) > 0 && !isDummyInvoice(newInv.invoiceNo, newInv.fullName, newInv.phone)) {
                         invoices.push(newInv);
                     }
                 }
@@ -1281,6 +1310,7 @@
             const pOpKey = normalizeOpKey(p.opNumber);
             const visitKeys = new Set(p.visits.map(v => cleanInvKey(v.invoiceNo)).filter(k => !isPlaceholderInvKey(k)));
             p.invoices = invoices.filter(inv => {
+                if (parseNum(inv.totalAmount) <= 0) return false;
                 const invOpKey = normalizeOpKey(inv.opNumber);
                 if (pOpKey.length >= 2 && invOpKey.length >= 2 && pOpKey !== invOpKey) return false;
                 const ik = cleanInvKey(inv.invoiceNo);
@@ -1312,6 +1342,32 @@
         invoices.sort((a, b) => (b.date || b.timestamp || b.invoiceNo || '').localeCompare(a.date || a.timestamp || a.invoiceNo || ''));
 
         return { patients, invoices };
+    }
+
+    function deduplicatePatientVisits(patients) {
+        if (!Array.isArray(patients)) return;
+        patients.forEach(p => {
+            if (!p || !Array.isArray(p.visits) || p.visits.length <= 1) return;
+            const billedVisits = p.visits.filter(v => parseNum(v.totalAmount) > 0 || !isPlaceholderInvKey(cleanInvKey(v.invoiceNo)));
+            if (!billedVisits.length) return;
+            const billedVisitIds = new Set(billedVisits.map(v => String(v.visitId || '').trim()).filter(Boolean));
+            const billedDates = new Set(billedVisits.map(v => normalizeYmd(v.appointmentDate || v.date || v.timestamp)).filter(Boolean));
+
+            const filtered = p.visits.filter(v => {
+                const isUnbilled = parseNum(v.totalAmount) <= 0 && isPlaceholderInvKey(cleanInvKey(v.invoiceNo));
+                if (!isUnbilled) return true;
+                const vid = String(v.visitId || '').trim();
+                const vd = normalizeYmd(v.appointmentDate || v.date || v.timestamp);
+                if (vid && billedVisitIds.has(vid)) return false;
+                if (!vid && vd && billedDates.has(vd)) return false;
+                return true;
+            });
+            if (filtered.length !== p.visits.length) {
+                p.visits = filtered;
+                p.visitsCount = filtered.length || 1;
+                p.totalBilled = roundMoney(filtered.reduce((s, v) => s + parseNum(v.totalAmount), 0));
+            }
+        });
     }
 
     function saveVisitStatusOverride(override) {
@@ -1829,11 +1885,15 @@
                 ? pendingList.filter(p => p && p.action === 'updatePatientVisitStatus')
                 : [];
             applyVisitStatusOverrides(merged.patients, pendingStatusUpdates);
+            deduplicatePatientVisits(merged.patients);
 
             let mergedAppointments;
             if (appointmentsCloudOk) {
                 const aptMap = new Map();
-                cloudAppointments.forEach(a => {
+                const localFutureApts = Array.isArray(localAppointments)
+                    ? localAppointments.filter(a => a && String(a.appointmentId || a.id || '').startsWith('APT-LOCAL-'))
+                    : [];
+                [...cloudAppointments, ...localFutureApts].forEach(a => {
                     if (!a || isDummyAppointment(a.appointmentId, a.patientName, a.phone)) return;
                     const k = a.appointmentId || `${a.patientName}_${a.date}_${a.time}`;
                     if (!aptMap.has(k)) aptMap.set(k, a);
@@ -1880,6 +1940,7 @@
         applyPendingIntakeVisits(merged.patients);
         applyAppointmentDateOverrides(merged.patients, pendingDateUpdates);
         applyVisitStatusOverrides(merged.patients, pendingStatusUpdates);
+        deduplicatePatientVisits(merged.patients);
         return {
             patients: merged.patients,
             invoices: merged.invoices,
@@ -2317,6 +2378,7 @@ Thank you for choosing Manjaly Dental Care!
             invoiceNo: invNo,
             visitStatus: visitStatus,
             date: payload.date || normalizeYmd(payload.timestamp) || localDateYmd(),
+            appointmentDate: payload.appointmentDate || payload.date || normalizeYmd(payload.timestamp) || localDateYmd(),
             timestamp: payload.timestamp || localTimestampStr()
         };
 
@@ -2325,6 +2387,15 @@ Thank you for choosing Manjaly Dental Care!
             invoiceNo: invNo
         });
 
+        saveVisitStatusOverride({
+            visitId: fullPayload.visitId || '',
+            invoiceNo: invNo,
+            opNumber: fullPayload.opNumber || '',
+            phone: fullPayload.phone || '',
+            fullName: fullPayload.fullName || '',
+            visitDate: fullPayload.appointmentDate || fullPayload.date,
+            visitStatus: visitStatus
+        });
         upsertLocalPatient(fullPayload, localInv);
         _lastSyncData = null;
         _lastSyncAt = 0;
@@ -2470,6 +2541,104 @@ Thank you for choosing Manjaly Dental Care!
         return { ok: true, synced: false, visitStatus };
     }
 
+    async function syncIntakeAppointmentToSchedule(patientRecord = {}) {
+        const today = localDateYmd();
+        const apptYmd = normalizeYmd(patientRecord.appointmentDate || patientRecord.date || '');
+        const vid = String(patientRecord.visitId || '').trim();
+        const refTag = vid ? `VisitRef:${vid}` : '';
+        const appointments = readJsonStorage(STORAGE_KEYS.appointments, []);
+        const refIdx = refTag ? appointments.findIndex(a => String(a.notes || '').includes(refTag)) : -1;
+
+        if (!apptYmd || apptYmd <= today) {
+            // Today's walk-in stays on Doctor queue only; clean up if an earlier future draft was moved back to Today
+            if (refIdx >= 0 && String(appointments[refIdx].status || '').toLowerCase() !== 'completed') {
+                appointments.splice(refIdx, 1);
+                writeJsonStorage(STORAGE_KEYS.appointments, appointments.slice(0, 300));
+            }
+            return { connected: false };
+        }
+
+        const docName = cleanDoctor(patientRecord.doctorConsulted || patientRecord.doctor || '') || 'Dr. Jeswin Jose BDS';
+        const reasonText = String(patientRecord.chiefComplaint || patientRecord.diseaseHistory || 'Follow-up / Consultation').trim();
+        const notesText = refTag ? `Scheduled via Registration (${refTag})` : 'Scheduled via Registration';
+
+        if (refIdx >= 0) {
+            const cur = appointments[refIdx];
+            if (normalizeYmd(cur.date) === apptYmd) {
+                return { connected: true, appointment: cur };
+            }
+            cur.date = apptYmd;
+            cur.doctor = docName || cur.doctor;
+            cur.notes = notesText;
+            writeJsonStorage(STORAGE_KEYS.appointments, appointments.slice(0, 300));
+            if (cur.appointmentId && !String(cur.appointmentId).startsWith('APT-LOCAL-')) {
+                try {
+                    await fetchWithTimeout(SCRIPT_URL, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                            action: 'rescheduleAppointment',
+                            appointmentId: cur.appointmentId,
+                            phone: cur.phone || patientRecord.phone || '',
+                            newDate: apptYmd,
+                            newTime: cur.time || '10:00',
+                            doctor: cur.doctor,
+                            notes: notesText
+                        })
+                    }, 10000);
+                } catch (_) {}
+            }
+            return { connected: true, appointment: cur };
+        }
+
+        const dupIdx = appointments.findIndex(a =>
+            String(a.status || '').toLowerCase() !== 'cancelled' &&
+            normalizeYmd(a.date) === apptYmd &&
+            samePatientIdentity({ fullName: a.patientName, phone: a.phone, opNumber: a.opNumber || '' }, patientRecord)
+        );
+        if (dupIdx >= 0) {
+            return { connected: true, appointment: appointments[dupIdx] };
+        }
+
+        const localAptId = `APT-LOCAL-${vid || Date.now()}`;
+        const aptObj = {
+            appointmentId: localAptId,
+            opNumber: String(patientRecord.opNumber || '').trim(),
+            patientName: String(patientRecord.fullName || patientRecord.name || 'Patient').trim(),
+            phone: String(patientRecord.phone || '').trim(),
+            email: String(patientRecord.email || patientRecord.address || '').trim(),
+            doctor: docName,
+            date: apptYmd,
+            time: '10:00',
+            reason: reasonText,
+            status: 'Scheduled',
+            notes: notesText
+        };
+        appointments.unshift(aptObj);
+        writeJsonStorage(STORAGE_KEYS.appointments, appointments.slice(0, 300));
+
+        try {
+            const res = await fetchWithTimeout(SCRIPT_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ ...aptObj, action: 'addAppointment' })
+            }, 12000);
+            const txt = await res.text();
+            let parsed = null;
+            try { parsed = JSON.parse(txt); } catch (_) {}
+            if (parsed && parsed.status === 'success' && parsed.appointment && parsed.appointment.appointmentId) {
+                const listNow = readJsonStorage(STORAGE_KEYS.appointments, []);
+                const lIdx = listNow.findIndex(a => a.appointmentId === localAptId);
+                if (lIdx >= 0) {
+                    listNow[lIdx] = { ...listNow[lIdx], ...parsed.appointment };
+                    writeJsonStorage(STORAGE_KEYS.appointments, listNow.slice(0, 300));
+                }
+            }
+        } catch (_) {}
+
+        return { connected: true, appointment: aptObj };
+    }
+
     async function updatePatientAppointmentDate({
         visitId = '',
         invoiceNo = '',
@@ -2536,6 +2705,15 @@ Thank you for choosing Manjaly Dental Care!
             phone,
             fullName,
             previousDate: normPrev,
+            appointmentDate: normAppt
+        });
+        await syncIntakeAppointmentToSchedule({
+            visitId,
+            opNumber,
+            phone,
+            fullName,
+            doctorConsulted: (idx >= 0 && patients[idx].doctorConsulted) ? patients[idx].doctorConsulted : '',
+            chiefComplaint: (idx >= 0 && patients[idx].diseaseHistory) ? patients[idx].diseaseHistory : '',
             appointmentDate: normAppt
         });
         _lastSyncData = null;
@@ -2757,6 +2935,7 @@ Thank you for choosing Manjaly Dental Care!
         completePatientTreatment,
         updatePatientVisitStatus,
         updatePatientAppointmentDate,
+        syncIntakeAppointmentToSchedule,
         clearAllLocalData,
         forceDeleteAllData,
         parsePatientsImportText,

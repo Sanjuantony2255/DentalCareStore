@@ -278,6 +278,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
           await _markCompleted(
             _DoctorQueueEntry(
               patient: entry.patient,
+              visitIndex: entry.visitIndex,
               visit: entry.visit.copyWith(invoiceId: invoice.id),
             ),
           );
@@ -294,6 +295,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
         storage: widget.storage,
         patient: entry.patient,
         visit: entry.visit,
+        visitIndex: entry.visitIndex,
         existingInvoice: _findInvoiceForEntry(entry),
       ),
     );
@@ -302,6 +304,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
     _openInvoiceDialog(
       _DoctorQueueEntry(
         patient: entry.patient,
+        visitIndex: entry.visitIndex,
         visit: entry.visit.copyWith(
           invoiceId: generatedInvoice.id,
           status: entry.visit.status == 'Completed' ? 'Completed' : 'Invoice Generated',
@@ -923,12 +926,14 @@ class _DoctorTreatmentDialog extends StatefulWidget {
   final StorageService storage;
   final Patient patient;
   final VisitRecord visit;
+  final int visitIndex;
   final Invoice? existingInvoice;
 
   const _DoctorTreatmentDialog({
     required this.storage,
     required this.patient,
     required this.visit,
+    this.visitIndex = -1,
     this.existingInvoice,
   });
 
@@ -1183,12 +1188,15 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
         .map((r) => CustomChargeItem(title: r.titleCtrl.text.trim(), amount: _parseNum(r.amountCtrl)))
         .toList();
 
+    final effectiveVisitDate = widget.visit.appointmentDate.trim().isNotEmpty
+        ? widget.visit.appointmentDate.trim()
+        : (widget.visit.date.trim().isNotEmpty ? widget.visit.date.trim() : DateFormat('yyyy-MM-dd').format(now));
     final invoice = Invoice(
       id: invoiceId,
       patientName: widget.patient.name,
       phone: widget.patient.phone,
       doctor: _effectiveDoctor.isNotEmpty ? _effectiveDoctor : widget.patient.doctor,
-      date: widget.visit.date.isNotEmpty ? widget.visit.date : DateFormat('yyyy-MM-dd').format(now),
+      date: widget.visit.date.isNotEmpty ? widget.visit.date : effectiveVisitDate,
       address: widget.patient.address,
       opNumber: widget.patient.opNumber,
       consultationCharge: _parseNum(_consultCtrl),
@@ -1207,7 +1215,13 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
     );
 
     final nextStatus = widget.visit.status == 'Completed' ? 'Completed' : 'Invoice Generated';
-    await widget.storage.saveInvoice(invoice, visitId: visitId, visitStatus: nextStatus);
+    await widget.storage.saveInvoice(
+      invoice,
+      visitId: visitId,
+      visitStatus: nextStatus,
+      visitIndex: widget.visitIndex,
+      visitDate: effectiveVisitDate,
+    );
 
     bool synced = false;
     try {
@@ -1414,7 +1428,17 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                   children: _selectedTreatments
                       .map(
                         (t) => Chip(
-                          label: Text(t, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
+                          backgroundColor: const Color(0xFFCCFBF1),
+                          side: const BorderSide(color: Color(0xFF5EEAD4)),
+                          deleteIconColor: const Color(0xFF0F766E),
+                          label: Text(
+                            t,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF0F766E),
+                            ),
+                          ),
                           onDeleted: () => setState(() => _selectedTreatments.remove(t)),
                         ),
                       )

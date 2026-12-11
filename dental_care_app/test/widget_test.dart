@@ -1490,5 +1490,280 @@ void main() {
       expect(find.text('Alexandar Subramanian Mobile'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('DoctorScreen Generate Invoice updates existing Pending card in-place (even with empty visitId) without creating duplicate', (WidgetTester tester) async {
+      final storage = StorageService();
+      const apptDate = '2026-12-15';
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-MILAN',
+          opNumber: 'OP-2525',
+          name: 'Milan',
+          phone: '8921399905',
+          age: 22,
+          gender: 'Male',
+          doctor: 'Dr. Olevia Emmatty Joseph BDS (Doctor)',
+          registrationDate: apptDate,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: '', // simulates cloud-loaded intake visit without Visit ID column
+              date: apptDate,
+              appointmentDate: apptDate,
+              doctor: 'Dr. Olevia Emmatty Joseph BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Checkup',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Milan'), findsOneWidget);
+      expect(find.text('Pending: 1'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('View'));
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+
+      // Select CONSULTATION chip and verify the selected Chip below has dark teal readable text (NOT white)
+      await tester.tap(find.text('CONSULTATION').first);
+      await tester.pumpAndSettle();
+      final selectedChipFinder = find.byType(Chip);
+      expect(selectedChipFinder, findsOneWidget);
+      final Chip chipWidget = tester.widget(selectedChipFinder);
+      final Text chipLabel = chipWidget.label as Text;
+      expect(chipLabel.style?.color, isNot(Colors.white));
+
+      // Enter consultation charge 300 and tap Generate Invoice
+      await tester.enterText(
+        find.widgetWithText(TextFormField, '🩺 Consultation Charge (₹)'),
+        '300',
+      );
+      await tester.pumpAndSettle();
+
+      final genBtn = find.text('Generate Invoice');
+      await tester.ensureVisible(genBtn);
+      await tester.runAsync(() async {
+        await tester.tap(genBtn);
+        await Future.delayed(const Duration(milliseconds: 300));
+      });
+      await tester.pumpAndSettle();
+
+      // Dismiss invoice receipt preview dialog if opened
+      if (find.byIcon(Icons.close).evaluate().isNotEmpty) {
+        await tester.ensureVisible(find.byIcon(Icons.close).first);
+        await tester.tap(find.byIcon(Icons.close).first);
+        await tester.pumpAndSettle();
+      } else if (find.text('Close').evaluate().isNotEmpty) {
+        await tester.ensureVisible(find.text('Close').first);
+        await tester.tap(find.text('Close').first);
+        await tester.pumpAndSettle();
+      }
+
+      // Must still be ONLY ONE visit & ONLY ONE card on DoctorScreen (updated to Invoice Generated)
+      expect(storage.patients.length, 1);
+      expect(storage.patients.first.visits.length, 1);
+      expect(storage.patients.first.visits.first.status, 'Invoice Generated');
+      // CONSULTATION quick chip auto-populates ₹300 treatment rate + ₹300 consultation charge = ₹600
+      expect(storage.patients.first.visits.first.amount, 600.0);
+      expect(find.text('Milan'), findsOneWidget);
+      expect(find.text('Pending: 0'), findsOneWidget);
+      expect(find.text('Invoiced: 1'), findsOneWidget);
+    });
+
+    testWidgets('PatientsScreen filters out ₹0.00 intake placeholders and preserves custom-charge totals without duplicates', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        final pat = Patient(
+          id: 'PAT-SANJU-DIR',
+          opNumber: 'OP-2255',
+          name: 'Sanju Test',
+          phone: '8921399907',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: '2026-12-11',
+          totalVisits: 2,
+          totalBilled: 1550,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-1',
+              date: '2026-12-08',
+              appointmentDate: '2026-12-08',
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'Dental Consultation & Treatment',
+              treatment: 'Dental Consultation & Treatment',
+              invoiceId: 'INV-20261208-9361',
+              status: 'Completed',
+              amount: 1300,
+            ),
+            VisitRecord(
+              visitId: 'VIS-2',
+              date: '2026-12-08',
+              appointmentDate: '2026-12-08',
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'CROWN PFM',
+              treatment: 'CROWN PFM',
+              invoiceId: 'INV-20261208-6455',
+              status: 'Completed',
+              amount: 0, // Zero-rupee phantom intake row
+            ),
+          ],
+        );
+        await storage.savePatient(pat);
+        // Zero-rupee phantom invoice in invoices list (must be skipped)
+        await storage.saveInvoice(Invoice(
+          id: 'INV-20261208-6455',
+          patientName: 'Sanju Test',
+          phone: '8921399907',
+          opNumber: 'OP-2255',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          date: '2026-12-08',
+          totalAmount: 0,
+          paymentMode: 'Cash',
+        ));
+        // Real invoice
+        await storage.saveInvoice(Invoice(
+          id: 'INV-20261208-9361',
+          patientName: 'Sanju Test',
+          phone: '8921399907',
+          opNumber: 'OP-2255',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          date: '2026-12-08',
+          treatment: 'Dental Consultation & Treatment',
+          totalAmount: 1300,
+          paymentMode: 'Cash',
+        ));
+        // Custom-charge invoice whose totalAmount is 0 but customCharges has 250 (must resolve to ₹250.00, not ₹0.00)
+        await storage.saveInvoice(Invoice(
+          id: 'INV-20261211-8169',
+          patientName: 'Sanju Test',
+          phone: '8921399907',
+          opNumber: 'OP-2255',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          date: '2026-12-11',
+          treatment: 'CROWN PFM',
+          totalAmount: 0,
+          customCharges: [CustomChargeItem(title: 'New', amount: 250)],
+          paymentMode: 'Cash',
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: PatientsScreen(storage: storage)),
+      ));
+      await tester.pumpAndSettle();
+
+      // Should count ONLY 2 valid billed invoices (not 3)
+      expect(find.text('Show Invoices (2)'), findsOneWidget);
+      await tester.tap(find.text('Show Invoices (2)'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('20261208-6455'), findsNothing);
+      expect(find.textContaining('₹0.00'), findsNothing);
+      expect(find.textContaining('20261208-9361'), findsOneWidget);
+      expect(find.textContaining('20261211-8169'), findsOneWidget);
+    });
+
+    testWidgets('StorageService connects future Appointment Dates (> today) to Schedule page and keeps Today off Schedule', (WidgetTester tester) async {
+      String ymd(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      final now = DateTime.now();
+      final todayStr = ymd(now);
+      final tomorrowStr = ymd(now.add(const Duration(days: 1)));
+      final nextWeekStr = ymd(now.add(const Duration(days: 5)));
+
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+
+        // 1. Today's Appointment Date must NOT connect to Schedule
+        final todayPatient = Patient(
+          id: 'PAT-SCH-TODAY',
+          opNumber: 'OP-981',
+          name: 'Walkin Today',
+          phone: '9845001010',
+          gender: 'Male',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: todayStr,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-SCH-TODAY',
+              date: todayStr,
+              appointmentDate: todayStr,
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Toothache',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        );
+        await storage.savePatient(todayPatient);
+        expect(storage.appointments.isEmpty, isTrue);
+
+        // 2. Updating post-save Appointment Date to Tomorrow (> today) MUST connect to Schedule
+        await storage.updatePatientAppointmentDate(
+          patient: todayPatient,
+          visitId: 'VIS-SCH-TODAY',
+          previousDate: todayStr,
+          appointmentDate: tomorrowStr,
+        );
+        expect(storage.appointments.length, 1);
+        expect(storage.appointments.first.patientName, 'Walkin Today');
+        expect(storage.appointments.first.date, tomorrowStr);
+        expect(storage.appointments.first.status, 'Upcoming');
+
+        // 3. Switching back to Today removes the auto-linked Schedule appointment
+        await storage.updatePatientAppointmentDate(
+          patient: todayPatient,
+          visitId: 'VIS-SCH-TODAY',
+          previousDate: tomorrowStr,
+          appointmentDate: todayStr,
+        );
+        expect(storage.appointments.isEmpty, isTrue);
+
+        // 4. Registering/revisiting directly with future Appointment Date (> today) connects automatically
+        await storage.savePatient(Patient(
+          id: 'PAT-SCH-NEXT',
+          opNumber: 'OP-982',
+          name: 'Future Revisit',
+          phone: '9845002020',
+          gender: 'Female',
+          doctor: 'Dr. Antony Davis BDS (Doctor)',
+          registrationDate: todayStr,
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-SCH-NEXT',
+              date: nextWeekStr,
+              appointmentDate: nextWeekStr,
+              doctor: 'Dr. Antony Davis BDS (Doctor)',
+              notes: '',
+              chiefComplaint: 'Crown Placement',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+        expect(storage.appointments.length, 1);
+        expect(storage.appointments.first.patientName, 'Future Revisit');
+        expect(storage.appointments.first.date, nextWeekStr);
+      });
+    });
   });
 }

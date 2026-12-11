@@ -1026,8 +1026,8 @@ function handlePatientRegistration(ss, data) {
     }
   }
 
-  // 2. Record in dedicated "Invoices" tab only when an invoice was generated
-  if (!staffIntakeOnly) {
+  // 2. Record in dedicated "Invoices" tab only when an invoice was generated with a positive charge
+  if (!staffIntakeOnly && total > 0) {
     try {
       var invoicesSheet = getInvoicesSheet(ss);
       appendInvoiceRowMapped(invoicesSheet, invoiceData, driveResult.fileUrl || '');
@@ -1128,6 +1128,7 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
     var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], -1);
     var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], -1);
     var colTime = getHeaderColumnIndex(headersLower, ['time', 'date', 'last visit', 'registered'], [], 0);
+    var colTotalRow = getHeaderColumnIndex(headersLower, ['total amount', 'total', 'amount'], [], -1);
 
     var foundRowIdx = -1;
     // Pass 1: exact visitId or non-placeholder invoiceNo match
@@ -1144,17 +1145,22 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
       }
     }
 
-    // Pass 2: fallback to matching patient row (prefer active Pending / Invoice Generated / date-matched rows over already Completed/Removed)
+    // Pass 2: fallback to matching patient row (prefer unbilled Pending / Appointment-Date-matched / Active rows over already Completed/Removed)
     if (foundRowIdx === -1) {
+      var bestUnbilledIdx = -1;
       var bestActiveIdx = -1;
       var bestFallbackIdx = -1;
+      var normalizedTargetDate = targetDate ? normalizeDate(targetDate) : '';
       for (var r2 = rows.length - 1; r2 >= 1; r2--) {
         var rOp = colOp >= 0 ? formatCellValue(rows[r2][colOp]).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
         var rPh = colPhone >= 0 ? extractDigits(formatCellValue(rows[r2][colPhone])) : '';
         var rPh10 = rPh.length >= 10 ? rPh.slice(-10) : rPh;
         var rNm = colName >= 0 ? formatCellValue(rows[r2][colName]).toLowerCase().replace(/\s+/g, ' ').trim() : '';
         var rSt = colStatus >= 0 ? formatCellValue(rows[r2][colStatus]).toLowerCase().trim() : '';
-        var rDate = colTime >= 0 ? formatCellValue(rows[r2][colTime]).toString().trim().split(' ')[0] : '';
+        var rDate = colTime >= 0 ? normalizeDate(formatCellValue(rows[r2][colTime])) : '';
+        var rAppt = colApptDate >= 0 ? normalizeDate(formatCellValue(rows[r2][colApptDate])) : '';
+        var rRowInv = colInv >= 0 ? formatCellValue(rows[r2][colInv]).trim() : '';
+        var rRowTot = colTotalRow >= 0 ? (parseFloat(rows[r2][colTotalRow]) || 0) : 0;
 
         var opMatch = targetOp.length >= 2 && rOp.length >= 2 && targetOp === rOp;
         var phMatch = (targetPhone10.length >= 10 && rPh10.length >= 10 && targetPhone10 === rPh10) ||
@@ -1164,11 +1170,17 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
 
         if (opMatch || (phMatch && (nmMatch || !targetName || !rNm)) || nameOnlyMatch) {
           var isDoneRow = (rSt === 'completed' || rSt === 'removed');
-          var dateMatch = Boolean(targetDate && rDate && rDate === targetDate);
+          var isUnbilledRow = !isDoneRow && rRowTot <= 0 && (!rRowInv || rRowInv.toLowerCase().indexOf('sheet') !== -1);
+          var dateMatch = Boolean(normalizedTargetDate && ((rDate && rDate === normalizedTargetDate) || (rAppt && rAppt === normalizedTargetDate)));
           if (!isDoneRow) {
-            if (dateMatch) {
+            if (isUnbilledRow && dateMatch && bestUnbilledIdx === -1) {
+              bestUnbilledIdx = r2 + 1;
+            }
+            if (dateMatch && bestActiveIdx === -1) {
               bestActiveIdx = r2 + 1;
-              break;
+            }
+            if (isUnbilledRow && bestUnbilledIdx === -1 && !normalizedTargetDate) {
+              bestUnbilledIdx = r2 + 1;
             }
             if (bestActiveIdx === -1) bestActiveIdx = r2 + 1;
           } else if (dateMatch && bestFallbackIdx === -1) {
@@ -1178,7 +1190,7 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
           }
         }
       }
-      foundRowIdx = bestActiveIdx !== -1 ? bestActiveIdx : bestFallbackIdx;
+      foundRowIdx = bestUnbilledIdx !== -1 ? bestUnbilledIdx : (bestActiveIdx !== -1 ? bestActiveIdx : bestFallbackIdx);
     }
 
     if (foundRowIdx === -1) continue;
@@ -1320,11 +1332,13 @@ function handleCompletePatientTreatment(ss, data) {
     Logger.log("Drive error: " + driveErr.toString());
   }
 
-  try {
-    var invoicesSheet = getInvoicesSheet(ss);
-    appendInvoiceRowMapped(invoicesSheet, invoiceData, driveResult.fileUrl || '');
-  } catch (invErr) {
-    Logger.log("Invoices sheet error: " + invErr.toString());
+  if (total > 0) {
+    try {
+      var invoicesSheet = getInvoicesSheet(ss);
+      appendInvoiceRowMapped(invoicesSheet, invoiceData, driveResult.fileUrl || '');
+    } catch (invErr) {
+      Logger.log("Invoices sheet error: " + invErr.toString());
+    }
   }
 
   var updated = updateVisitRowInSheets(
@@ -1334,11 +1348,13 @@ function handleCompletePatientTreatment(ss, data) {
       invoiceNo: invoiceNo,
       opNumber: invoiceData.opNumber,
       phone: invoiceData.phone,
-      fullName: invoiceData.fullName
+      fullName: invoiceData.fullName,
+      visitDate: data.appointmentDate || invoiceData.date
     },
     {
       visitId: visitId,
       visitStatus: visitStatus,
+      appointmentDate: data.appointmentDate || invoiceData.date,
       doctorConsulted: invoiceData.doctorConsulted,
       chiefComplaint: data.chiefComplaint || '',
       diseaseHistory: data.diseaseHistory || invoiceData.treatment,
@@ -1369,6 +1385,7 @@ function handleCompletePatientTreatment(ss, data) {
       diseaseHistory: data.diseaseHistory || invoiceData.treatment,
       medicalHistory: data.medicalHistory || '',
       drugAllergies: data.drugAllergies || '',
+      appointmentDate: data.appointmentDate || invoiceData.date,
       lastVisitDate: data.date || timestamp,
       driveFileUrl: driveResult.fileUrl || ''
     }, [
@@ -1377,7 +1394,7 @@ function handleCompletePatientTreatment(ss, data) {
       'Treatment', 'Treatment Charge', 'Treatment Nos', 'Treatment Rate', 'Custom Charges',
       'Last Visit Date', 'Doctor Consulted', 'Consultation Charge', 'X-Ray Charge',
       'Pharmacy Charge', 'Total Amount', 'Payment Mode', 'Invoice No',
-      'Google Drive Invoice URL', 'Visit ID', 'Visit Status'
+      'Google Drive Invoice URL', 'Visit ID', 'Visit Status', 'Appointment Date'
     ]);
   }
 
@@ -1613,6 +1630,45 @@ function handleAddAppointment(ss, data) {
   var reason = (data.reason || data.treatment || 'Consultation & Checkup').toString().trim();
   var notes = (data.notes || '').toString().trim();
   var status = data.status || 'Scheduled';
+
+  // Deduplicate existing Scheduled appointment for same patient + same date (prevents duplicates on repeat registration saves)
+  var existingRows = aptSheet.getDataRange().getValues();
+  var targetPhoneDigits = extractDigits(phone);
+  var targetPhone10 = targetPhoneDigits.length >= 10 ? targetPhoneDigits.slice(-10) : targetPhoneDigits;
+  var targetNameClean = patientName.toLowerCase().replace(/\s+/g, ' ').trim();
+  for (var er = existingRows.length - 1; er >= 1; er--) {
+    var erRow = existingRows[er];
+    var erStatus = formatCellValue(erRow[8]).toLowerCase().trim();
+    if (erStatus === 'cancelled') continue;
+    var erDate = normalizeDate(erRow[4]);
+    var erPhoneDigits = extractDigits(formatCellValue(erRow[2]));
+    var erPhone10 = erPhoneDigits.length >= 10 ? erPhoneDigits.slice(-10) : erPhoneDigits;
+    var erNameClean = formatCellValue(erRow[1]).toLowerCase().replace(/\s+/g, ' ').trim();
+    var samePatient = (targetPhone10 && erPhone10 && targetPhone10 === erPhone10 && (!targetNameClean || !erNameClean || targetNameClean === erNameClean)) ||
+      (!targetPhone10 && targetNameClean && erNameClean === targetNameClean);
+    if (samePatient && erDate === dateStr) {
+      var existingAptId = formatCellValue(erRow[0]);
+      if (doctor) aptSheet.getRange(er + 1, 7).setValue(doctor);
+      if (reason) aptSheet.getRange(er + 1, 8).setValue(reason);
+      if (notes) aptSheet.getRange(er + 1, 12).setValue(notes);
+      return createJsonResponse({
+        status: 'success',
+        message: 'Appointment already scheduled for this date and updated.',
+        appointment: {
+          appointmentId: existingAptId,
+          patientName: patientName,
+          phone: phone,
+          email: email,
+          date: dateStr,
+          time: formatTimeCellValue(erRow[5]) || timeStr,
+          doctor: doctor || formatCellValue(erRow[6]),
+          reason: reason || formatCellValue(erRow[7]),
+          status: formatCellValue(erRow[8]) || status,
+          notes: notes
+        }
+      });
+    }
+  }
 
   var aptId = 'APT-' + dateStr.replace(/[^0-9]/g, '') + '-' + Math.floor(1000 + Math.random() * 9000);
 
