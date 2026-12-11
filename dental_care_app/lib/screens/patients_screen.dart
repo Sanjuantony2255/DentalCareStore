@@ -1049,12 +1049,28 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFFFEF3C7),
+                                      color: visit.status.toLowerCase() == 'removed'
+                                          ? const Color(0xFFE2E8F0)
+                                          : (visit.status.toLowerCase() == 'completed'
+                                              ? const Color(0xFFDCFCE7)
+                                              : const Color(0xFFFEF3C7)),
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Text(
-                                      '⏳ ${visit.status} (Awaiting Doctor Treatment / Billing)',
-                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                                      visit.status.toLowerCase() == 'removed'
+                                          ? 'Removed from Doctor Queue'
+                                          : (visit.status.toLowerCase() == 'completed'
+                                              ? '✅ Completed'
+                                              : '⏳ ${visit.status} (Awaiting Doctor Treatment / Billing)'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: visit.status.toLowerCase() == 'removed'
+                                            ? const Color(0xFF475569)
+                                            : (visit.status.toLowerCase() == 'completed'
+                                                ? const Color(0xFF15803D)
+                                                : const Color(0xFFB45309)),
+                                      ),
                                     ),
                                   ),
                               ],

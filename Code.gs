@@ -1081,10 +1081,12 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
 
   var targetVisitId = (matchInfo.visitId || '').toString().trim().toLowerCase();
   var targetInvNo = (matchInfo.invoiceNo || '').toString().trim().toLowerCase().replace(/^inv-/, '');
+  var isValidTargetInv = Boolean(targetInvNo && targetInvNo !== 'sheet' && targetInvNo !== 'inv-sheet');
   var targetOp = (matchInfo.opNumber || '').toString().trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   var targetPhone = extractDigits(matchInfo.phone || '');
   var targetPhone10 = targetPhone.length >= 10 ? targetPhone.slice(-10) : targetPhone;
   var targetName = (matchInfo.fullName || matchInfo.name || '').toString().toLowerCase().replace(/\s+/g, ' ').trim();
+  var targetDate = (matchInfo.visitDate || matchInfo.date || '').toString().trim().split(' ')[0];
 
   var updatedAny = false;
 
@@ -1100,13 +1102,20 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
 
     var colVisitId = getHeaderColumnIndex(headersLower, ['visit id', 'visitid'], [], -1);
     var colStatus = getHeaderColumnIndex(headersLower, ['visit status', 'status'], [], -1);
+    if (colStatus === -1 && patchFields.visitStatus !== undefined) {
+      var nextCol = Math.max(sh.getLastColumn(), headersLower.length) + 1;
+      sh.getRange(1, nextCol).setValue('Visit Status').setFontWeight('bold').setBackground('#0d9488').setFontColor('#ffffff');
+      headersLower.push('visit status');
+      colStatus = headersLower.length - 1;
+    }
     var colInv = getHeaderColumnIndex(headersLower, ['invoice no', 'invoice number', 'invoice'], ['drive', 'url', 'file'], -1);
     var colOp = getHeaderColumnIndex(headersLower, ['op number', 'op no', 'opnum', 'op#', 'patient id', 'op'], ['option', 'copy', 'hospital', 'operation', 'stop'], -1);
     var colPhone = getHeaderColumnIndex(headersLower, ['phone', 'mobile', 'contact', 'cell'], [], -1);
     var colName = getHeaderColumnIndex(headersLower, ['full name', 'patient name', 'name', 'patient'], ['doctor', 'dentist'], -1);
+    var colTime = getHeaderColumnIndex(headersLower, ['time', 'date', 'last visit', 'registered'], [], 0);
 
     var foundRowIdx = -1;
-    // Pass 1: exact visitId or invoiceNo match
+    // Pass 1: exact visitId or non-placeholder invoiceNo match
     for (var r = rows.length - 1; r >= 1; r--) {
       var rVid = colVisitId >= 0 ? formatCellValue(rows[r][colVisitId]).toLowerCase() : '';
       var rInv = colInv >= 0 ? formatCellValue(rows[r][colInv]).toLowerCase().replace(/^inv-/, '') : '';
@@ -1114,32 +1123,47 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
         foundRowIdx = r + 1;
         break;
       }
-      if (targetInvNo && rInv && rInv === targetInvNo) {
+      if (isValidTargetInv && rInv && rInv === targetInvNo) {
         foundRowIdx = r + 1;
         break;
       }
     }
 
-    // Pass 2: fallback to latest pending/matching patient row
+    // Pass 2: fallback to matching patient row (prefer active Pending / Invoice Generated / date-matched rows over already Completed/Removed)
     if (foundRowIdx === -1) {
+      var bestActiveIdx = -1;
+      var bestFallbackIdx = -1;
       for (var r2 = rows.length - 1; r2 >= 1; r2--) {
         var rOp = colOp >= 0 ? formatCellValue(rows[r2][colOp]).toLowerCase().replace(/[^a-z0-9]/g, '') : '';
         var rPh = colPhone >= 0 ? extractDigits(formatCellValue(rows[r2][colPhone])) : '';
         var rPh10 = rPh.length >= 10 ? rPh.slice(-10) : rPh;
         var rNm = colName >= 0 ? formatCellValue(rows[r2][colName]).toLowerCase().replace(/\s+/g, ' ').trim() : '';
-        var rSt = colStatus >= 0 ? formatCellValue(rows[r2][colStatus]).toLowerCase() : '';
+        var rSt = colStatus >= 0 ? formatCellValue(rows[r2][colStatus]).toLowerCase().trim() : '';
+        var rDate = colTime >= 0 ? formatCellValue(rows[r2][colTime]).toString().trim().split(' ')[0] : '';
 
         var opMatch = targetOp.length >= 2 && rOp.length >= 2 && targetOp === rOp;
-        var phMatch = targetPhone10.length >= 10 && rPh10.length >= 10 && targetPhone10 === rPh10;
+        var phMatch = (targetPhone10.length >= 10 && rPh10.length >= 10 && targetPhone10 === rPh10) ||
+          (targetPhone.length >= 4 && rPh === targetPhone);
         var nmMatch = targetName && rNm && (targetName === rNm || targetName.indexOf(rNm) !== -1 || rNm.indexOf(targetName) !== -1);
+        var nameOnlyMatch = !targetOp && !targetPhone && nmMatch;
 
-        if (opMatch || (phMatch && (nmMatch || !targetName || !rNm))) {
-          if (rSt === 'pending' || foundRowIdx === -1) {
-            foundRowIdx = r2 + 1;
-            if (rSt === 'pending') break;
+        if (opMatch || (phMatch && (nmMatch || !targetName || !rNm)) || nameOnlyMatch) {
+          var isDoneRow = (rSt === 'completed' || rSt === 'removed');
+          var dateMatch = Boolean(targetDate && rDate && rDate === targetDate);
+          if (!isDoneRow) {
+            if (dateMatch) {
+              bestActiveIdx = r2 + 1;
+              break;
+            }
+            if (bestActiveIdx === -1) bestActiveIdx = r2 + 1;
+          } else if (dateMatch && bestFallbackIdx === -1) {
+            bestFallbackIdx = r2 + 1;
+          } else if (bestFallbackIdx === -1) {
+            bestFallbackIdx = r2 + 1;
           }
         }
       }
+      foundRowIdx = bestActiveIdx !== -1 ? bestActiveIdx : bestFallbackIdx;
     }
 
     if (foundRowIdx === -1) continue;
@@ -1191,6 +1215,10 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
       }
     }
     updatedAny = true;
+  }
+
+  if (updatedAny) {
+    try { SpreadsheetApp.flush(); } catch (flushErr) {}
   }
 
   return updatedAny;
@@ -1380,7 +1408,8 @@ function handleUpdatePatientVisitStatus(ss, data) {
       invoiceNo: data.invoiceNo || '',
       opNumber: data.opNumber || '',
       phone: data.phone || '',
-      fullName: data.fullName || data.patientName || data.name || ''
+      fullName: data.fullName || data.patientName || data.name || '',
+      visitDate: data.visitDate || data.date || ''
     },
     {
       visitStatus: visitStatus

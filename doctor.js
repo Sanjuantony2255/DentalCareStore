@@ -73,6 +73,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const docDisplayTotal = document.getElementById('docDisplayTotal');
     const docModalGenerateInvoiceBtn = document.getElementById('docModalGenerateInvoiceBtn');
     const docModalMarkCompletedBtn = document.getElementById('docModalMarkCompletedBtn');
+    const docModalRemoveQueueBtn = document.getElementById('docModalRemoveQueueBtn');
 
     // Invoice Modal
     const invoiceModalOverlay = document.getElementById('invoiceModalOverlay');
@@ -126,6 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function normalizeVisitStatus(visit) {
         const raw = String(visit.visitStatus || visit.status || '').trim().toLowerCase();
+        if (raw === 'removed' || raw === 'dismissed' || raw === 'queue removed') return 'Removed';
         if (raw === 'completed') return 'Completed';
         if (raw === 'invoice generated' || raw === 'invoiced') return 'Invoice Generated';
         if (raw === 'pending') return 'Pending';
@@ -156,6 +158,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             visits.forEach((v, vIdx) => {
                 const st = normalizeVisitStatus(v);
+                if (st === 'Removed') return;
                 if (st === 'Completed') completedTotal++;
                 const rawSort = v.timestamp || v.date || p.latestVisit || '';
                 const ymd = C.normalizeYmd(v.date || v.timestamp || p.latestVisit) || '';
@@ -437,6 +440,9 @@ document.addEventListener('DOMContentLoaded', () => {
                                             <span>✅</span> Completed
                                         </button>
                                         ` : ''}
+                                        <button type="button" class="mini-btn btn-doc-card-remove" data-idx="${idx}" style="background:#fee2e2; color:#b91c1c; font-weight:700; border:1px solid #fca5a5; cursor:pointer; padding:5px 10px; border-radius:6px;">
+                                            <span>🗑️</span> Remove
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -470,6 +476,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const item = filtered[idx];
                 if (!item) return;
                 await markEntryCompleted(item);
+            });
+        });
+
+        container.querySelectorAll('.btn-doc-card-remove').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const idx = parseInt(btn.getAttribute('data-idx'), 10);
+                const item = filtered[idx];
+                if (!item) return;
+                await removeEntryFromDoctorPage(item);
             });
         });
     }
@@ -954,12 +969,15 @@ document.addEventListener('DOMContentLoaded', () => {
             opNumber: p.opNumber || '',
             phone: p.phone || '',
             fullName: p.fullName || '',
+            visitDate: item.visitDateYmd || C.normalizeYmd(v.date || v.timestamp || p.latestVisit),
+            visitIndex: typeof item.visitIndex === 'number' ? item.visitIndex : -1,
             visitStatus: 'Completed'
         });
 
         const snap = C.getCachedSnapshot();
         allPatientsList = snap.patients || allPatientsList;
         queueItems = buildQueueItems(allPatientsList);
+        populateDoctorFilterDropdown(queueItems);
         updateCounters(queueItems);
         renderQueueList();
 
@@ -970,12 +988,58 @@ document.addEventListener('DOMContentLoaded', () => {
         );
     }
 
+    async function removeEntryFromDoctorPage(item) {
+        if (!item) return false;
+        const p = item.patient;
+        const v = item.visit;
+        const patientLabel = p.fullName || 'this patient';
+        const confirmed = window.confirm(
+            `Remove ${patientLabel} from the Doctor page?\n\nNote: This only removes the visit from the Doctor page queue. Patient details & invoices remain saved in the Patients Directory.`
+        );
+        if (!confirmed) return false;
+
+        const res = await C.updatePatientVisitStatus({
+            visitId: v.visitId || '',
+            invoiceNo: v.invoiceNo || '',
+            opNumber: p.opNumber || '',
+            phone: p.phone || '',
+            fullName: p.fullName || '',
+            visitDate: item.visitDateYmd || C.normalizeYmd(v.date || v.timestamp || p.latestVisit),
+            visitIndex: typeof item.visitIndex === 'number' ? item.visitIndex : -1,
+            visitStatus: 'Removed'
+        });
+
+        const snap = C.getCachedSnapshot();
+        allPatientsList = snap.patients || allPatientsList;
+        queueItems = buildQueueItems(allPatientsList);
+        populateDoctorFilterDropdown(queueItems);
+        updateCounters(queueItems);
+        renderQueueList();
+
+        showToast(
+            'Removed from Doctor Page 🗑️',
+            `${patientLabel} removed from the Doctor queue (saved in Patients Directory)${res.synced ? ' & synced' : ''}.`,
+            'success'
+        );
+        return true;
+    }
+
     if (docModalMarkCompletedBtn) {
         docModalMarkCompletedBtn.addEventListener('click', async () => {
             if (!activeEntry) return;
             docModalMarkCompletedBtn.disabled = true;
             await markEntryCompleted(activeEntry);
             closeDoctorViewModal();
+        });
+    }
+
+    if (docModalRemoveQueueBtn) {
+        docModalRemoveQueueBtn.addEventListener('click', async () => {
+            if (!activeEntry) return;
+            docModalRemoveQueueBtn.disabled = true;
+            const removed = await removeEntryFromDoctorPage(activeEntry);
+            docModalRemoveQueueBtn.disabled = false;
+            if (removed) closeDoctorViewModal();
         });
     }
 

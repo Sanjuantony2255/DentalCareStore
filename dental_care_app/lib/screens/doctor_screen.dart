@@ -14,8 +14,13 @@ import '../widgets/invoice_receipt_dialog.dart';
 class _DoctorQueueEntry {
   final Patient patient;
   final VisitRecord visit;
+  final int visitIndex;
 
-  const _DoctorQueueEntry({required this.patient, required this.visit});
+  const _DoctorQueueEntry({
+    required this.patient,
+    required this.visit,
+    this.visitIndex = -1,
+  });
 }
 
 class DoctorScreen extends StatefulWidget {
@@ -53,16 +58,16 @@ class _DoctorScreenState extends State<DoctorScreen> {
   String _ymdFor(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
 
   String _extractYmd(String raw) {
-    final trimmed = raw.trim();
-    final match = RegExp(r'^(\d{4}-\d{2}-\d{2})').firstMatch(trimmed);
-    if (match != null) return match.group(1)!;
-    final parsed = DateTime.tryParse(trimmed);
-    if (parsed != null) return _ymdFor(parsed);
-    return '';
+    return ApiService.normalizeYmd(raw);
   }
 
   String _cleanDoctorLabel(String raw) {
     return raw.replaceAll(RegExp(r'\s*\(.*?\)'), '').trim();
+  }
+
+  bool _isRemovedStatus(String status) {
+    final s = status.trim().toLowerCase();
+    return s == 'removed' || s == 'dismissed' || s == 'queue removed';
   }
 
   _DoctorQueueBuildResult _buildQueueEntries() {
@@ -71,24 +76,29 @@ class _DoctorScreenState extends State<DoctorScreen> {
 
     for (final patient in widget.storage.patients) {
       if (patient.visits.isNotEmpty) {
-        for (final visit in patient.visits) {
+        for (int i = 0; i < patient.visits.length; i++) {
+          final visit = patient.visits[i];
+          if (_isRemovedStatus(visit.status)) continue;
           if (visit.status == 'Completed') {
             completedCount++;
           }
-          entries.add(_DoctorQueueEntry(patient: patient, visit: visit));
+          entries.add(_DoctorQueueEntry(patient: patient, visit: visit, visitIndex: i));
         }
       } else {
+        final legacyStatus = patient.totalBilled > 0 ? 'Completed' : 'Pending';
+        if (legacyStatus == 'Completed') completedCount++;
         entries.add(
           _DoctorQueueEntry(
             patient: patient,
+            visitIndex: -1,
             visit: VisitRecord(
               date: patient.registrationDate,
               doctor: patient.doctor,
               notes: '',
               chiefComplaint: patient.diseaseHistory,
               invoiceId: '',
-              status: 'Pending',
-              amount: 0,
+              status: legacyStatus,
+              amount: patient.totalBilled,
             ),
           ),
         );
@@ -186,6 +196,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
       patient: entry.patient,
       visitId: entry.visit.visitId,
       invoiceId: entry.visit.invoiceId,
+      visitDate: entry.visit.date,
+      visitIndex: entry.visitIndex,
       status: 'Completed',
     );
     if (!mounted) return;
@@ -197,6 +209,54 @@ class _DoctorScreenState extends State<DoctorScreen> {
               : '${entry.patient.name} moved to Completed tab (offline sync queued).',
         ),
         backgroundColor: AppTheme.statusSuccess,
+      ),
+    );
+  }
+
+  Future<void> _removeFromDoctorPage(_DoctorQueueEntry entry) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove from Doctor Page?'),
+        content: Text(
+          'Remove ${entry.patient.name} from the Doctor page queue?\n\n'
+          'Patient details and invoices will stay saved in the Patients Directory.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.statusDanger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final ok = await widget.storage.updatePatientVisitStatus(
+      patient: entry.patient,
+      visitId: entry.visit.visitId,
+      invoiceId: entry.visit.invoiceId,
+      visitDate: entry.visit.date,
+      visitIndex: entry.visitIndex,
+      status: 'Removed',
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? '${entry.patient.name} removed from Doctor page (kept in Patients Directory).'
+              : '${entry.patient.name} removed from Doctor page (sync queued).',
+        ),
+        backgroundColor: AppTheme.primaryDark,
       ),
     );
   }
@@ -369,7 +429,7 @@ class _DoctorScreenState extends State<DoctorScreen> {
                           ),
                           SizedBox(height: 4),
                           Text(
-                            'Click View to enter treatments & generate invoice. Mark Completed to remove from this queue.',
+                            'Click View to enter treatments & generate invoice, Completed to finish, or Remove to clear from Doctor page.',
                             style: TextStyle(color: Colors.white70, fontSize: 12.5),
                           ),
                         ],
@@ -799,6 +859,16 @@ class _DoctorScreenState extends State<DoctorScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                       ),
                     ),
+                  OutlinedButton.icon(
+                    onPressed: () => _removeFromDoctorPage(entry),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Remove'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.statusDanger,
+                      side: const BorderSide(color: Color(0xFFFCA5A5)),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -1156,6 +1226,7 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
       patient: widget.patient,
       visitId: widget.visit.visitId,
       invoiceId: widget.visit.invoiceId,
+      visitDate: widget.visit.date,
       status: 'Completed',
     );
     if (!mounted) return;

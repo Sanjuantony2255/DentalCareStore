@@ -659,7 +659,17 @@ document.addEventListener('DOMContentLoaded', () => {
                                     ${(v.invoiceNo && v.invoiceNo.trim()) || C.parseNum(v.totalAmount) > 0 ? `
                                     <button type="button" class="mini-btn btn-pat-visit-inv" data-visit-idx="${vIdx}" style="background: #0d9488; color: white; padding: 3px 9px; font-size: 0.78rem; border: none; border-radius: 6px; cursor: pointer; font-weight: 700;">
                                         <span>🧾</span> Open Invoice
-                                    </button>` : `<span style="font-size: 0.75rem; font-weight: 700; color: #b45309; background: #fef3c7; padding: 2px 8px; border-radius: 999px;">⏳ ${C.escapeHtml(v.visitStatus || 'Pending')}</span>`}
+                                    </button>` : (() => {
+                                        const st = String(v.visitStatus || 'Pending').trim();
+                                        const stLower = st.toLowerCase();
+                                        if (stLower === 'removed' || stLower === 'dismissed' || stLower === 'queue removed') {
+                                            return `<span style="font-size: 0.75rem; font-weight: 700; color: #475569; background: #e2e8f0; padding: 2px 8px; border-radius: 999px;">Removed from Queue</span>`;
+                                        }
+                                        if (stLower === 'completed') {
+                                            return `<span style="font-size: 0.75rem; font-weight: 700; color: #15803d; background: #dcfce7; padding: 2px 8px; border-radius: 999px;">✅ Completed</span>`;
+                                        }
+                                        return `<span style="font-size: 0.75rem; font-weight: 700; color: #b45309; background: #fef3c7; padding: 2px 8px; border-radius: 999px;">⏳ ${C.escapeHtml(st)}</span>`;
+                                    })()}
                                 </div>
                             </div>
                         `;

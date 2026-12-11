@@ -247,22 +247,24 @@ class ApiService {
     });
   }
 
-  /// Updates the status of a patient visit (e.g. Pending -> Completed).
+  /// Updates the status of a patient visit (e.g. Pending -> Completed or Removed).
   static Future<Map<String, dynamic>?> updatePatientVisitStatusOnline({
     String visitId = '',
     String invoiceNo = '',
     String opNumber = '',
     String phone = '',
     String fullName = '',
+    String visitDate = '',
     String visitStatus = 'Completed',
   }) async {
     return _postJsonToScript({
       'action': 'updatePatientVisitStatus',
       'visitId': visitId,
-      'invoiceNo': invoiceNo,
+      'invoiceNo': isPlaceholderInvoiceId(invoiceNo) ? '' : invoiceNo,
       'opNumber': opNumber,
       'phone': phone,
       'fullName': fullName,
+      'visitDate': visitDate,
       'visitStatus': visitStatus,
     });
   }
@@ -339,6 +341,40 @@ class ApiService {
   /// Strips non-alphanumeric characters for dash-insensitive OP comparison.
   static String normalizeOpKey(String op) => op.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
+  /// Normalizes common date/timestamp strings to yyyy-MM-dd for reliable comparisons.
+  static String normalizeYmd(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    final ymdMatch = RegExp(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})').firstMatch(s);
+    if (ymdMatch != null) {
+      return '${ymdMatch.group(1)}-${ymdMatch.group(2)!.padLeft(2, '0')}-${ymdMatch.group(3)!.padLeft(2, '0')}';
+    }
+    final dmyMatch = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})').firstMatch(s);
+    if (dmyMatch != null) {
+      return '${dmyMatch.group(3)}-${dmyMatch.group(2)!.padLeft(2, '0')}-${dmyMatch.group(1)!.padLeft(2, '0')}';
+    }
+    final parsed = DateTime.tryParse(s);
+    if (parsed != null) {
+      return '${parsed.year.toString().padLeft(4, '0')}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')}';
+    }
+    return s.split(' ').first;
+  }
+
+  /// Priority order for visit statuses so stale CSV rows never downgrade Completed/Removed visits.
+  static int visitStatusPriority(String status) {
+    final s = status.trim().toLowerCase();
+    if (s == 'removed' || s == 'dismissed' || s == 'queue removed') return 3;
+    if (s == 'completed') return 2;
+    if (s == 'invoice generated' || s == 'invoiced') return 1;
+    return 0;
+  }
+
+  /// Returns true when an invoice ID is empty or a synthetic CSV placeholder.
+  static bool isPlaceholderInvoiceId(String id) {
+    final k = id.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
+    return k.isEmpty || k == 'sheet' || k == 'inv-sheet';
+  }
+
   /// Matches an OP number against a user search query (exact, substring, or dash/space-insensitive).
   static bool matchesOpQuery(String op, String rawQuery) {
     final opLower = op.trim().toLowerCase();
@@ -399,7 +435,7 @@ class ApiService {
 
     if (samePhone && sameName) return true;
     if (samePhone && qName.isEmpty) return true;
-    if (qDigits.isEmpty && sameName) return true;
+    if (aDigits.isEmpty && qDigits.isEmpty && sameName) return true;
     return false;
   }
 
@@ -734,7 +770,8 @@ class ApiService {
             if (item['visits'] is List) {
               for (final v in item['visits']) {
                 if (v is Map) {
-                  final vDate = v['date']?.toString() ?? v['timestamp']?.toString().split(' ').first ?? latestVisit;
+                  final rawVDate = v['date']?.toString() ?? v['timestamp']?.toString() ?? latestVisit;
+                  final vDate = normalizeYmd(rawVDate).isNotEmpty ? normalizeYmd(rawVDate) : latestVisit;
                   final vDoc = v['doctor']?.toString() ?? v['doctorConsulted']?.toString() ?? doctor;
                   final vTreatDesc = v['treatment']?.toString() ?? v['notes']?.toString() ?? v['diseaseHistory']?.toString() ?? diseaseHistory;
                   final vNotes = v['notes']?.toString() ?? vTreatDesc;
@@ -856,11 +893,31 @@ class ApiService {
               final isNewer = latestVisit.isNotEmpty && (ex.registrationDate.isEmpty || latestVisit.compareTo(ex.registrationDate) >= 0);
               final mergedVisits = [...ex.visits];
               for (final nv in visits) {
-                final dup = mergedVisits.any((ev) =>
-                    ev.invoiceId.isNotEmpty &&
-                    nv.invoiceId.isNotEmpty &&
-                    ev.invoiceId.toLowerCase() == nv.invoiceId.toLowerCase());
-                if (!dup) mergedVisits.add(nv);
+                final dupIdx = mergedVisits.indexWhere((ev) {
+                  if (ev.visitId.isNotEmpty && nv.visitId.isNotEmpty && ev.visitId == nv.visitId) return true;
+                  if (!isPlaceholderInvoiceId(ev.invoiceId) &&
+                      !isPlaceholderInvoiceId(nv.invoiceId) &&
+                      ev.invoiceId.toLowerCase() == nv.invoiceId.toLowerCase()) {
+                    return true;
+                  }
+                  return (!ev.visitId.isNotEmpty || !nv.visitId.isNotEmpty) &&
+                      ev.date.isNotEmpty &&
+                      ev.date == nv.date &&
+                      (ev.amount - nv.amount).abs() < 0.5;
+                });
+                if (dupIdx < 0) {
+                  mergedVisits.add(nv);
+                } else {
+                  final existingV = mergedVisits[dupIdx];
+                  if (visitStatusPriority(nv.status) > visitStatusPriority(existingV.status)) {
+                    mergedVisits[dupIdx] = existingV.copyWith(
+                      status: nv.status,
+                      visitId: existingV.visitId.isNotEmpty ? existingV.visitId : nv.visitId,
+                    );
+                  } else if (existingV.visitId.isEmpty && nv.visitId.isNotEmpty) {
+                    mergedVisits[dupIdx] = existingV.copyWith(visitId: nv.visitId);
+                  }
+                }
               }
               livePatients[existingLiveIdx] = Patient(
                 id: ex.id,
@@ -1022,7 +1079,8 @@ class ApiService {
               final chiefComp = colChief >= 0 ? _safeCell(r, colChief) : '';
               final payMode = colPayMode >= 0 && _safeCell(r, colPayMode).isNotEmpty ? _safeCell(r, colPayMode) : 'Cash';
 
-              final visitDate = timestamp.split(' ').first;
+              final normVisitDate = normalizeYmd(timestamp);
+              final visitDate = normVisitDate.isNotEmpty ? normVisitDate : timestamp.split(' ').first;
               final visit = VisitRecord(
                 visitId: rawVisitId,
                 date: visitDate.isNotEmpty ? visitDate : '2026-10-14',
@@ -1107,10 +1165,31 @@ class ApiService {
                     final ex = patients[idx];
                     final mergedVisits = [...ex.visits];
                     for (final cv in cp.visits) {
-                      final dup = mergedVisits.any((ev) =>
-                          (ev.invoiceId.isNotEmpty && cv.invoiceId.isNotEmpty && ev.invoiceId != 'INV-SHEET' && cv.invoiceId != 'INV-SHEET' && ev.invoiceId.toLowerCase() == cv.invoiceId.toLowerCase()) ||
-                          (ev.date == cv.date && (ev.amount - cv.amount).abs() < 0.5));
-                      if (!dup) mergedVisits.add(cv);
+                      final dupIdx = mergedVisits.indexWhere((ev) {
+                        if (ev.visitId.isNotEmpty && cv.visitId.isNotEmpty && ev.visitId == cv.visitId) return true;
+                        if (!isPlaceholderInvoiceId(ev.invoiceId) &&
+                            !isPlaceholderInvoiceId(cv.invoiceId) &&
+                            ev.invoiceId.toLowerCase() == cv.invoiceId.toLowerCase()) {
+                          return true;
+                        }
+                        return (!ev.visitId.isNotEmpty || !cv.visitId.isNotEmpty) &&
+                            ev.date.isNotEmpty &&
+                            ev.date == cv.date &&
+                            (ev.amount - cv.amount).abs() < 0.5;
+                      });
+                      if (dupIdx < 0) {
+                        mergedVisits.add(cv);
+                      } else {
+                        final existingV = mergedVisits[dupIdx];
+                        if (visitStatusPriority(cv.status) > visitStatusPriority(existingV.status)) {
+                          mergedVisits[dupIdx] = existingV.copyWith(
+                            status: cv.status,
+                            visitId: existingV.visitId.isNotEmpty ? existingV.visitId : cv.visitId,
+                          );
+                        } else if (existingV.visitId.isEmpty && cv.visitId.isNotEmpty) {
+                          mergedVisits[dupIdx] = existingV.copyWith(visitId: cv.visitId);
+                        }
+                      }
                     }
                     patients[idx] = ex.copyWith(
                       opNumber: ex.opNumber.isNotEmpty ? ex.opNumber : cp.opNumber,

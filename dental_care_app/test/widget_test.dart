@@ -1085,5 +1085,73 @@ void main() {
       expect(find.text('20261204-2222'), findsOneWidget);
       expect(find.text('350.00'), findsWidgets);
     });
+
+    test('ApiService.normalizeYmd and visitStatusPriority handle multiple formats and statuses', () {
+      expect(ApiService.normalizeYmd('11/12/2026 10:30:00'), '2026-12-11');
+      expect(ApiService.normalizeYmd('2026-12-11 09:00:00'), '2026-12-11');
+      expect(ApiService.normalizeYmd('11-12-2026'), '2026-12-11');
+      expect(ApiService.visitStatusPriority('Removed'), greaterThan(ApiService.visitStatusPriority('Completed')));
+      expect(ApiService.visitStatusPriority('Completed'), greaterThan(ApiService.visitStatusPriority('Invoice Generated')));
+      expect(ApiService.visitStatusPriority('Invoice Generated'), greaterThan(ApiService.visitStatusPriority('Pending')));
+    });
+
+    testWidgets('DoctorScreen Remove button removes patient from Doctor page only and preserves Patient Directory', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.savePatient(Patient(
+          id: 'PAT-REM-1',
+          opNumber: 'OP-951',
+          name: 'Neha Thomas',
+          phone: '9847555555',
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: '2026-12-11',
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-REM-1',
+              date: '2026-12-11',
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'Intake',
+              chiefComplaint: 'Tooth pain',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pump();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      expect(find.text('Neha Thomas'), findsOneWidget);
+
+      await tester.tap(find.text('Remove').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Remove from Doctor Page?'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await tester.tap(find.widgetWithText(ElevatedButton, 'Remove'));
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      // Removed from Doctor page active queue & Completed tab, while preserved in storage.patients
+      expect(find.text('Neha Thomas'), findsNothing);
+      expect(find.text('Completed: 0'), findsOneWidget);
+      expect(storage.patients.length, 1);
+      expect(storage.patients.first.visits.first.status, 'Removed');
+
+      await tester.ensureVisible(find.text('Completed (0)'));
+      await tester.tap(find.text('Completed (0)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Neha Thomas'), findsNothing);
+    });
   });
 }
