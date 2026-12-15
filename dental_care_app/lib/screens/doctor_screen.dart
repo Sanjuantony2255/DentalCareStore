@@ -121,7 +121,13 @@ class _DoctorScreenState extends State<DoctorScreen> {
       final dateB = _extractYmd(_effectiveApptDate(b.visit));
       final dateCmp = dateB.compareTo(dateA);
       if (dateCmp != 0) return dateCmp;
-      return statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
+      final rCmp = statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
+      if (rCmp != 0) return rCmp;
+      final tsA = ApiService.sortableTimestamp(
+          a.visit.timestamp.isNotEmpty ? a.visit.timestamp : (a.visit.date.isNotEmpty ? a.visit.date : a.patient.registrationDate));
+      final tsB = ApiService.sortableTimestamp(
+          b.visit.timestamp.isNotEmpty ? b.visit.timestamp : (b.visit.date.isNotEmpty ? b.visit.date : b.patient.registrationDate));
+      return tsB.compareTo(tsA);
     });
     return _DoctorQueueBuildResult(activeEntries: entries, completedCount: completedCount);
   }
@@ -170,36 +176,42 @@ class _DoctorScreenState extends State<DoctorScreen> {
     if (invId.isNotEmpty) {
       for (final inv in widget.storage.invoices) {
         if (inv.id == invId) {
-          return inv.copyWith(
-            advancePayment: inv.advancePayment > 0 ? inv.advancePayment : entry.visit.advancePayment,
-            balanceRemaining: inv.balanceRemaining > 0 ? inv.balanceRemaining : entry.visit.balanceRemaining,
+          return widget.storage.resolveInvoiceWithStoredData(
+            inv.copyWith(
+              advancePayment: inv.advancePayment > 0 ? inv.advancePayment : entry.visit.advancePayment,
+              balanceRemaining: inv.balanceRemaining > 0 ? inv.balanceRemaining : entry.visit.balanceRemaining,
+            ),
+            patient: entry.patient,
           );
         }
       }
     }
     if (invId.isEmpty && entry.visit.amount <= 0) return null;
 
-    return Invoice(
-      id: invId.isNotEmpty ? invId : 'INV-${DateFormat('yyyyMMdd').format(DateTime.now())}',
-      patientName: entry.patient.name,
-      phone: entry.patient.phone,
-      doctor: entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor,
-      date: entry.visit.date.isNotEmpty ? entry.visit.date : DateFormat('yyyy-MM-dd').format(DateTime.now()),
-      address: entry.patient.address,
-      opNumber: entry.patient.opNumber,
-      consultationCharge: entry.visit.consultationCharge,
-      xrayCharge: entry.visit.xrayCharge,
-      pharmacyCharge: entry.visit.pharmacyCharge,
-      treatmentCharge: entry.visit.treatmentCharge,
-      treatment: entry.visit.treatment.isNotEmpty ? entry.visit.treatment : entry.visit.notes,
-      treatmentNos: entry.visit.treatmentNos,
-      treatmentRate: entry.visit.treatmentRate,
-      customCharges: entry.visit.customCharges,
-      totalAmount: entry.visit.amount,
-      advancePayment: entry.visit.advancePayment,
-      balanceRemaining: entry.visit.balanceRemaining,
-      paymentMode: entry.visit.paymentMode,
-      notes: entry.visit.notes,
+    return widget.storage.resolveInvoiceWithStoredData(
+      Invoice(
+        id: invId.isNotEmpty ? invId : 'INV-${DateFormat('yyyyMMdd').format(DateTime.now())}',
+        patientName: entry.patient.name,
+        phone: entry.patient.phone,
+        doctor: entry.visit.doctor.isNotEmpty ? entry.visit.doctor : entry.patient.doctor,
+        date: entry.visit.date.isNotEmpty ? entry.visit.date : DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        address: entry.patient.address,
+        opNumber: entry.patient.opNumber,
+        consultationCharge: entry.visit.consultationCharge,
+        xrayCharge: entry.visit.xrayCharge,
+        pharmacyCharge: entry.visit.pharmacyCharge,
+        treatmentCharge: entry.visit.treatmentCharge,
+        treatment: entry.visit.treatment.isNotEmpty ? entry.visit.treatment : entry.visit.notes,
+        treatmentNos: entry.visit.treatmentNos,
+        treatmentRate: entry.visit.treatmentRate,
+        customCharges: entry.visit.customCharges,
+        totalAmount: entry.visit.amount,
+        advancePayment: entry.visit.advancePayment,
+        balanceRemaining: entry.visit.balanceRemaining,
+        paymentMode: entry.visit.paymentMode,
+        notes: entry.visit.notes,
+      ),
+      patient: entry.patient,
     );
   }
 
@@ -274,17 +286,18 @@ class _DoctorScreenState extends State<DoctorScreen> {
   }
 
   void _openInvoiceDialog(_DoctorQueueEntry entry, Invoice invoice) {
+    final resolved = widget.storage.resolveInvoiceWithStoredData(invoice, patient: entry.patient);
     showDialog(
       context: context,
       builder: (_) => InvoiceReceiptDialog(
-        invoice: invoice,
+        invoice: resolved,
         isVisitCompleted: entry.visit.status == 'Completed',
         onMarkCompleted: () async {
           await _markCompleted(
             _DoctorQueueEntry(
               patient: entry.patient,
               visitIndex: entry.visitIndex,
-              visit: entry.visit.copyWith(invoiceId: invoice.id),
+              visit: entry.visit.copyWith(invoiceId: resolved.id),
             ),
           );
         },

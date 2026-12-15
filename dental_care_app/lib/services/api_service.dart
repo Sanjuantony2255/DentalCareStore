@@ -386,6 +386,24 @@ class ApiService {
     return s.split(' ').first;
   }
 
+  /// Normalizes date/timestamp strings to sortable 'yyyy-MM-dd HH:mm:ss' for latest-first ordering.
+  static String sortableTimestamp(String raw) {
+    final s = raw.trim();
+    if (s.isEmpty) return '';
+    final ymd = normalizeYmd(s);
+    if (ymd.isEmpty) return s;
+    final tMatch = RegExp(r'(\d{1,2}):(\d{2})(?::(\d{2}))?').firstMatch(s);
+    if (tMatch != null) {
+      int hh = int.tryParse(tMatch.group(1)!) ?? 0;
+      final mm = tMatch.group(2)!.padLeft(2, '0');
+      final ss = (tMatch.group(3) ?? '00').padLeft(2, '0');
+      if (RegExp(r'pm', caseSensitive: false).hasMatch(s) && hh < 12) hh += 12;
+      if (RegExp(r'am', caseSensitive: false).hasMatch(s) && hh == 12) hh = 0;
+      return '$ymd ${hh.toString().padLeft(2, '0')}:$mm:$ss';
+    }
+    return '$ymd 00:00:00';
+  }
+
   /// Priority order for visit statuses so stale CSV rows never downgrade Completed/Removed visits.
   static int visitStatusPriority(String status) {
     final s = status.trim().toLowerCase();
@@ -843,16 +861,21 @@ class ApiService {
                     vTreatCharge = vTot - otherSum;
                   }
                   final effectiveVTot = vTot > 0 ? vTot : (vConsult + vXray + vPharm + vTreatCharge + customSum);
-                  final double vBalance = (rawVBalance != null && rawVBalance.toString().trim().isNotEmpty)
+                  final rawBalDouble = (rawVBalance != null && rawVBalance.toString().trim().isNotEmpty)
                       ? ((rawVBalance is num) ? rawVBalance.toDouble() : (double.tryParse(rawVBalance.toString()) ?? 0.0))
+                      : -1.0;
+                  final double vBalance = (rawBalDouble > 0 || vAdvance >= effectiveVTot || (rawBalDouble == 0 && vAdvance <= 0))
+                      ? (rawBalDouble < 0 ? 0.0 : rawBalDouble)
                       : (vAdvance > 0 ? (effectiveVTot - vAdvance).clamp(0.0, double.infinity) : 0.0);
                   final vTreatNos = (v['treatmentNos'] as num?)?.toInt() ?? int.tryParse(v['treatmentNos']?.toString() ?? '') ?? 1;
                   final vTreatRate = (v['treatmentRate'] as num?)?.toDouble() ?? double.tryParse(v['treatmentRate']?.toString() ?? '') ?? (vTreatNos > 0 ? (vTreatCharge / vTreatNos) : vTreatCharge);
+                  final vTs = (v['timestamp'] ?? v['date'] ?? latestVisit).toString().trim();
 
                   visits.add(VisitRecord(
                     visitId: vIdStr,
                     date: vApptDate.isNotEmpty ? vApptDate : vDate,
                     appointmentDate: vApptDate,
+                    timestamp: vTs,
                     doctor: vDoc,
                     notes: vTreatDesc.isNotEmpty ? vTreatDesc : vNotes,
                     chiefComplaint: vChief,
@@ -1112,8 +1135,9 @@ class ApiService {
               final invNo = rawInv.isNotEmpty ? rawInv : (visitStatus == 'Pending' ? '' : 'INV-SHEET');
               final advAmt = colAdvance >= 0 ? (double.tryParse(_safeCell(r, colAdvance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
               final rawBalCell = colBalance >= 0 ? _safeCell(r, colBalance).replaceAll(RegExp(r'[^0-9.]'), '') : '';
-              final balAmt = rawBalCell.isNotEmpty
-                  ? (double.tryParse(rawBalCell) ?? 0.0)
+              final parsedBalCell = rawBalCell.isNotEmpty ? (double.tryParse(rawBalCell) ?? 0.0) : -1.0;
+              final balAmt = (parsedBalCell > 0 || advAmt >= totalAmt || (parsedBalCell == 0 && advAmt <= 0))
+                  ? (parsedBalCell < 0 ? 0.0 : parsedBalCell)
                   : (advAmt > 0 ? (totalAmt - advAmt).clamp(0.0, double.infinity) : 0.0);
               final chiefComp = colChief >= 0 ? _safeCell(r, colChief) : '';
               final payMode = colPayMode >= 0 && _safeCell(r, colPayMode).isNotEmpty ? _safeCell(r, colPayMode) : 'Cash';
@@ -1127,6 +1151,7 @@ class ApiService {
                 visitId: rawVisitId,
                 date: visitDate.isNotEmpty ? visitDate : '2026-10-14',
                 appointmentDate: visitDate.isNotEmpty ? visitDate : '2026-10-14',
+                timestamp: timestamp.isNotEmpty ? timestamp : visitDate,
                 doctor: doctor,
                 notes: visitStatus == 'Pending' ? chiefComp : treatNotes,
                 chiefComplaint: chiefComp,
@@ -1501,8 +1526,9 @@ class ApiService {
             final total = (rawTot != null && rawTot > 0) ? rawTot : (consult + xray + pharm + tCharge + customSum);
             if (total <= 0) continue;
             final cleanBalStr = rawBalance.replaceAll(RegExp(r'[^0-9.]'), '');
-            final balAmt = cleanBalStr.isNotEmpty
-                ? (double.tryParse(cleanBalStr) ?? 0.0)
+            final parsedBalInv = cleanBalStr.isNotEmpty ? (double.tryParse(cleanBalStr) ?? 0.0) : -1.0;
+            final balAmt = (parsedBalInv > 0 || advAmt >= total || (parsedBalInv == 0 && advAmt <= 0))
+                ? (parsedBalInv < 0 ? 0.0 : parsedBalInv)
                 : (advAmt > 0 ? (total - advAmt).clamp(0.0, double.infinity) : 0.0);
             final payMode = rawPayMode.isNotEmpty ? rawPayMode : 'Cash';
 
@@ -1670,6 +1696,34 @@ class ApiService {
     patients.removeWhere((p) => isDummyPatient(p.name, p.phone, p.id));
     appointments.removeWhere((a) => isDummyAppointment(a.id, a.patientName, a.phone));
     invoices.removeWhere((i) => isDummyInvoice(i.id, i.patientName));
+
+    // Sort visits, patients, and invoices newest-first cleanly
+    for (int i = 0; i < patients.length; i++) {
+      final p = patients[i];
+      if (p.visits.length > 1) {
+        final sortedVisits = List<VisitRecord>.from(p.visits)
+          ..sort((a, b) {
+            final kA = sortableTimestamp(a.timestamp.isNotEmpty ? a.timestamp : (a.appointmentDate.isNotEmpty ? a.appointmentDate : a.date));
+            final kB = sortableTimestamp(b.timestamp.isNotEmpty ? b.timestamp : (b.appointmentDate.isNotEmpty ? b.appointmentDate : b.date));
+            return kB.compareTo(kA);
+          });
+        patients[i] = p.copyWith(visits: sortedVisits);
+      }
+    }
+    String patientSortKey(Patient p) {
+      String best = sortableTimestamp(p.registrationDate);
+      for (final v in p.visits) {
+        final vk = sortableTimestamp(v.timestamp.isNotEmpty ? v.timestamp : (v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date));
+        if (vk.compareTo(best) > 0) best = vk;
+      }
+      return best;
+    }
+    patients.sort((a, b) => patientSortKey(b).compareTo(patientSortKey(a)));
+    invoices.sort((a, b) {
+      final dCmp = sortableTimestamp(b.date).compareTo(sortableTimestamp(a.date));
+      if (dCmp != 0) return dCmp;
+      return b.id.compareTo(a.id);
+    });
 
     return {
       'patients': patients,

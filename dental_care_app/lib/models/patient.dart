@@ -5,6 +5,7 @@ class VisitRecord {
   final String visitId;
   final String date;
   final String appointmentDate;
+  final String timestamp;
   final String doctor;
   final String notes;
   final String chiefComplaint;
@@ -27,6 +28,7 @@ class VisitRecord {
     this.visitId = '',
     required this.date,
     String? appointmentDate,
+    this.timestamp = '',
     required this.doctor,
     required this.notes,
     this.chiefComplaint = '',
@@ -56,6 +58,7 @@ class VisitRecord {
     String? visitId,
     String? date,
     String? appointmentDate,
+    String? timestamp,
     String? doctor,
     String? notes,
     String? chiefComplaint,
@@ -77,6 +80,7 @@ class VisitRecord {
     visitId: visitId ?? this.visitId,
     date: date ?? this.date,
     appointmentDate: appointmentDate ?? this.appointmentDate,
+    timestamp: timestamp ?? this.timestamp,
     doctor: doctor ?? this.doctor,
     notes: notes ?? this.notes,
     chiefComplaint: chiefComplaint ?? this.chiefComplaint,
@@ -100,6 +104,7 @@ class VisitRecord {
     'visitId': visitId,
     'date': date,
     'appointmentDate': appointmentDate,
+    'timestamp': timestamp,
     'doctor': doctor,
     'notes': notes,
     'chiefComplaint': chiefComplaint,
@@ -136,6 +141,7 @@ class VisitRecord {
       visitId: (json['visitId'] ?? '').toString(),
       date: json['date'] ?? '',
       appointmentDate: (json['appointmentDate'] ?? json['date'] ?? '').toString(),
+      timestamp: (json['timestamp'] ?? '').toString(),
       doctor: json['doctor'] ?? '',
       notes: json['notes'] ?? '',
       chiefComplaint: (json['chiefComplaint'] ?? '').toString(),

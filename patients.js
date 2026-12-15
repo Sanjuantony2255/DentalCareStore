@@ -413,6 +413,13 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeFilter === 'female') return (p.gender || '').toLowerCase() === 'female';
             if (activeFilter === 'billed') return (C.parseNum(p.totalBilled) > 0) || (p.invoices && p.invoices.length > 0);
             return true;
+        }).sort((a, b) => {
+            const getKey = (pt) => C.sortableDateTimeKey(
+                pt.latestVisit ||
+                (pt.visits && pt.visits[0] && (pt.visits[0].timestamp || pt.visits[0].appointmentDate || pt.visits[0].date)) ||
+                pt.firstVisit || ''
+            );
+            return getKey(b).localeCompare(getKey(a));
         });
 
         const directoryResultsCounter = document.getElementById('directoryResultsCounter');
@@ -699,6 +706,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     openDirectInvoiceModal({
                         ...v,
                         ...(matchInv || {}),
+                        totalAmount: C.parseNum(matchInv && matchInv.totalAmount) || C.parseNum(v.totalAmount),
                         advancePayment: C.parseNum(matchInv && matchInv.advancePayment) || C.parseNum(v.advancePayment),
                         balanceRemaining: C.parseNum(matchInv && matchInv.balanceRemaining) || C.parseNum(v.balanceRemaining)
                     }, patient);

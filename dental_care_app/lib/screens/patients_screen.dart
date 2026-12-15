@@ -10,6 +10,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/empty_state_view.dart';
 import '../widgets/invoice_receipt_dialog.dart';
+import 'advance_balance_screen.dart';
 
 class PatientsScreen extends StatefulWidget {
   final StorageService storage;
@@ -60,9 +61,10 @@ class _PatientsScreenState extends State<PatientsScreen> {
   }
 
   void _openInvoice(Invoice inv) {
+    final resolved = widget.storage.resolveInvoiceWithStoredData(inv);
     showDialog(
       context: context,
-      builder: (_) => InvoiceReceiptDialog(invoice: inv),
+      builder: (_) => InvoiceReceiptDialog(invoice: resolved),
     );
   }
 
@@ -166,22 +168,25 @@ class _PatientsScreenState extends State<PatientsScreen> {
     final tNos = inv.treatmentNos > 0 ? inv.treatmentNos : 1;
     final tRate = inv.treatmentRate > 0 ? inv.treatmentRate : (tNos > 0 ? (tCharge / tNos) : tCharge);
 
-    return inv.copyWith(
-      opNumber: op,
-      address: addr,
-      patientName: name,
-      phone: phone,
-      doctor: doc,
-      treatment: treatment,
-      treatmentCharge: tCharge,
-      treatmentNos: tNos,
-      treatmentRate: tRate,
-      consultationCharge: consult,
-      xrayCharge: xray,
-      pharmacyCharge: pharm,
-      advancePayment: advPay,
-      balanceRemaining: balRem,
-      customCharges: customs,
+    return widget.storage.resolveInvoiceWithStoredData(
+      inv.copyWith(
+        opNumber: op,
+        address: addr,
+        patientName: name,
+        phone: phone,
+        doctor: doc,
+        treatment: treatment,
+        treatmentCharge: tCharge,
+        treatmentNos: tNos,
+        treatmentRate: tRate,
+        consultationCharge: consult,
+        xrayCharge: xray,
+        pharmacyCharge: pharm,
+        advancePayment: advPay,
+        balanceRemaining: balRem,
+        customCharges: customs,
+      ),
+      patient: p,
     );
   }
 
@@ -1377,7 +1382,19 @@ class _PatientsScreenState extends State<PatientsScreen> {
           if (_activeFilter == 'revisit') return p.totalVisits > 1;
 
           return true;
-        }).toList();
+        }).toList()
+          ..sort((a, b) {
+            String keyFor(Patient p) {
+              String best = ApiService.sortableTimestamp(p.registrationDate);
+              for (final v in p.visits) {
+                final vk = ApiService.sortableTimestamp(
+                    v.timestamp.isNotEmpty ? v.timestamp : (v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date));
+                if (vk.compareTo(best) > 0) best = vk;
+              }
+              return best;
+            }
+            return keyFor(b).compareTo(keyFor(a));
+          });
 
         final totalVisits = allPatients.fold<int>(0, (sum, p) => sum + p.totalVisits);
 
@@ -1385,6 +1402,19 @@ class _PatientsScreenState extends State<PatientsScreen> {
           appBar: AppBar(
             title: const Text('Registered Patients Directory'),
             actions: [
+              TextButton.icon(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => AdvanceBalanceScreen(storage: widget.storage)),
+                  );
+                },
+                icon: const Icon(Icons.account_balance_wallet_outlined, size: 17, color: AppTheme.primaryTeal),
+                label: const Text(
+                  'Advances',
+                  style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.primaryTeal),
+                ),
+              ),
               TextButton.icon(
                 onPressed: _openImportPatientsSheet,
                 icon: const Icon(Icons.file_upload_outlined, size: 18, color: AppTheme.primaryTeal),

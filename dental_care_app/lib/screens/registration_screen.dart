@@ -657,6 +657,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       visitId: visitId,
       date: selectedDateStr,
       appointmentDate: selectedDateStr,
+      timestamp: DateFormat('yyyy-MM-dd HH:mm:ss').format(now),
       doctor: effectiveDoctor,
       notes: complaintVal,
       chiefComplaint: complaintVal,

@@ -17,6 +17,7 @@ class StorageService extends ChangeNotifier {
   final List<Appointment> _appointments = [];
   final List<Invoice> _invoices = [];
   final List<InventoryItem> _inventory = [];
+  final List<Map<String, dynamic>> _paymentOverridesMemory = [];
 
   String _userRole = 'staff'; // Always opens in staff mode
   bool _initialized = false;
@@ -128,6 +129,7 @@ class StorageService extends ChangeNotifier {
       await _applySavedAppointmentDateOverrides(_patients);
       await _applySavedPaymentDetailsOverrides(_patients, _invoices);
       _deduplicatePatientVisits(_patients);
+      _sortRecordsNewestFirst();
     } catch (e) {
       _patients.clear();
       _appointments.clear();
@@ -571,6 +573,9 @@ class StorageService extends ChangeNotifier {
       });
       list.add(entry);
       final trimmed = list.length > 300 ? list.sublist(list.length - 300) : list;
+      _paymentOverridesMemory
+        ..clear()
+        ..addAll(trimmed);
       await prefs.setString('manjaly_payment_details_overrides', jsonEncode(trimmed));
     } catch (_) {}
   }
@@ -679,7 +684,252 @@ class StorageService extends ChangeNotifier {
       }
 
       await prefs.setString('manjaly_payment_details_overrides', jsonEncode(remaining));
+      _paymentOverridesMemory
+        ..clear()
+        ..addAll(remaining);
     } catch (_) {}
+  }
+
+  /// Synchronously resolves any Invoice against stored invoices, patient visits, and payment overrides
+  /// so Advance Paid, Balance Remaining, Total Amount, and charge breakdown never drop to 0.
+  Invoice resolveInvoiceWithStoredData(Invoice inv, {Patient? patient}) {
+    String cleanInvKey(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
+    bool isPlaceholder(String s) {
+      final k = cleanInvKey(s);
+      return k.isEmpty || k == 'sheet' || k == 'inv-sheet';
+    }
+
+    final invKey = cleanInvKey(inv.id);
+    final hasValidKey = !isPlaceholder(inv.id);
+    final invYmd = ApiService.normalizeYmd(inv.date);
+
+    // 1. Find matching patient profile
+    Patient? pat = patient;
+    if (pat == null) {
+      for (final p in _patients) {
+        if (ApiService.samePatientIdentity(p, name: inv.patientName, phone: inv.phone, opNumber: inv.opNumber)) {
+          pat = p;
+          break;
+        }
+      }
+    }
+
+    // 2. Find matching stored invoice in _invoices
+    Invoice? storedInv;
+    if (hasValidKey) {
+      for (final si in _invoices) {
+        if (!isPlaceholder(si.id) && cleanInvKey(si.id) == invKey) {
+          storedInv = si;
+          break;
+        }
+      }
+    }
+    if (storedInv == null) {
+      for (final si in _invoices) {
+        if (hasValidKey && !isPlaceholder(si.id) && cleanInvKey(si.id) != invKey) continue;
+        final samePat = pat != null
+            ? ApiService.samePatientIdentity(pat, name: si.patientName, phone: si.phone, opNumber: si.opNumber)
+            : (si.patientName.trim().toLowerCase() == inv.patientName.trim().toLowerCase() &&
+                si.patientName.trim().isNotEmpty);
+        if (!samePat) continue;
+        final sYmd = ApiService.normalizeYmd(si.date);
+        final dateOk = invYmd.isEmpty || sYmd.isEmpty || invYmd == sYmd;
+        final amtOk = inv.totalAmount <= 0 || si.totalAmount <= 0 || (inv.totalAmount - si.totalAmount).abs() < 1.0;
+        if (dateOk && amtOk) {
+          storedInv = si;
+          break;
+        }
+      }
+    }
+
+    // 3. Find matching visit on patient
+    VisitRecord? matchedVisit;
+    if (pat != null) {
+      if (hasValidKey) {
+        for (final v in pat.visits) {
+          if (!isPlaceholder(v.invoiceId) && cleanInvKey(v.invoiceId) == invKey) {
+            matchedVisit = v;
+            break;
+          }
+        }
+      }
+      if (matchedVisit == null) {
+        for (final v in pat.visits) {
+          if (hasValidKey && !isPlaceholder(v.invoiceId) && cleanInvKey(v.invoiceId) != invKey) continue;
+          final vYmd = ApiService.normalizeYmd(v.date);
+          final vApptYmd = ApiService.normalizeYmd(v.appointmentDate);
+          final dateMatch = invYmd.isEmpty || vYmd == invYmd || vApptYmd == invYmd;
+          final amtMatch = inv.totalAmount <= 0 || v.amount <= 0 || (v.amount - inv.totalAmount).abs() < 1.0;
+          if (dateMatch && amtMatch && (v.amount > 0 || v.advancePayment > 0 || v.balanceRemaining > 0)) {
+            matchedVisit = v;
+            break;
+          }
+        }
+      }
+      if (matchedVisit == null) {
+        for (final v in pat.visits) {
+          if (hasValidKey && !isPlaceholder(v.invoiceId) && cleanInvKey(v.invoiceId) != invKey) continue;
+          if (inv.totalAmount > 0 && (v.amount - inv.totalAmount).abs() < 1.0 && (v.advancePayment > 0 || v.balanceRemaining > 0)) {
+            matchedVisit = v;
+            break;
+          }
+        }
+      }
+      if (matchedVisit == null && pat.visits.length == 1 &&
+          !(hasValidKey && !isPlaceholder(pat.visits.first.invoiceId) && cleanInvKey(pat.visits.first.invoiceId) != invKey) &&
+          (inv.totalAmount <= 0 || (pat.visits.first.amount - inv.totalAmount).abs() < 1.0)) {
+        matchedVisit = pat.visits.first;
+      }
+    }
+
+    // 4. Find matching in-memory payment override
+    Map<String, dynamic>? matchedOv;
+    for (final ov in _paymentOverridesMemory.reversed) {
+      final ovKey = cleanInvKey((ov['invoiceId'] ?? '').toString());
+      if (hasValidKey && ovKey.isNotEmpty && ovKey != invKey) continue;
+      if (hasValidKey && ovKey.isNotEmpty && ovKey == invKey) {
+        matchedOv = ov;
+        break;
+      }
+      final ovName = (ov['fullName'] ?? '').toString().trim();
+      final ovPhone = (ov['phone'] ?? '').toString().trim();
+      final ovOp = (ov['opNumber'] ?? '').toString().trim();
+      final samePat = pat != null
+          ? ApiService.samePatientIdentity(pat, name: ovName, phone: ovPhone, opNumber: ovOp)
+          : (ovName.toLowerCase() == inv.patientName.trim().toLowerCase() && ovName.isNotEmpty);
+      if (!samePat) continue;
+      final ovDate = ApiService.normalizeYmd((ov['visitDate'] ?? '').toString());
+      final ovTot = (ov['totalAmount'] as num?)?.toDouble() ?? 0.0;
+      if ((invYmd.isEmpty || ovDate.isEmpty || invYmd == ovDate) &&
+          (inv.totalAmount <= 0 || ovTot <= 0 || (inv.totalAmount - ovTot).abs() < 1.0)) {
+        matchedOv = ov;
+        break;
+      }
+    }
+
+    double pickPos(List<double> cands) {
+      for (final c in cands) {
+        if (c > 0) return c;
+      }
+      return 0.0;
+    }
+
+    final total = pickPos([
+      inv.totalAmount,
+      storedInv?.totalAmount ?? 0.0,
+      matchedVisit?.amount ?? 0.0,
+      (matchedOv?['totalAmount'] as num?)?.toDouble() ?? 0.0,
+    ]);
+    final consult = pickPos([
+      inv.consultationCharge,
+      storedInv?.consultationCharge ?? 0.0,
+      matchedVisit?.consultationCharge ?? 0.0,
+    ]);
+    final xray = pickPos([
+      inv.xrayCharge,
+      storedInv?.xrayCharge ?? 0.0,
+      matchedVisit?.xrayCharge ?? 0.0,
+    ]);
+    final pharm = pickPos([
+      inv.pharmacyCharge,
+      storedInv?.pharmacyCharge ?? 0.0,
+      matchedVisit?.pharmacyCharge ?? 0.0,
+    ]);
+    final customs = inv.customCharges.isNotEmpty
+        ? inv.customCharges
+        : (storedInv != null && storedInv.customCharges.isNotEmpty
+            ? storedInv.customCharges
+            : (matchedVisit?.customCharges ?? const <CustomChargeItem>[]));
+    final customSum = customs.fold<double>(0.0, (s, c) => s + c.amount);
+    final known = consult + xray + pharm + customSum;
+    final tCharge = known >= total ? 0.0 : (total - known);
+
+    final adv = pickPos([
+      inv.advancePayment,
+      storedInv?.advancePayment ?? 0.0,
+      matchedVisit?.advancePayment ?? 0.0,
+      (matchedOv?['advancePayment'] as num?)?.toDouble() ?? 0.0,
+    ]);
+    double bal = pickPos([
+      inv.balanceRemaining,
+      storedInv?.balanceRemaining ?? 0.0,
+      matchedVisit?.balanceRemaining ?? 0.0,
+      (matchedOv?['balanceRemaining'] as num?)?.toDouble() ?? 0.0,
+    ]);
+    final mode = inv.paymentMode != 'Cash' && inv.paymentMode.isNotEmpty
+        ? inv.paymentMode
+        : (storedInv != null && storedInv.paymentMode.isNotEmpty && storedInv.paymentMode != 'Cash'
+            ? storedInv.paymentMode
+            : (matchedVisit != null && matchedVisit.paymentMode.isNotEmpty && matchedVisit.paymentMode != 'Cash'
+                ? matchedVisit.paymentMode
+                : ((matchedOv?['paymentMode'] ?? '').toString().trim().isNotEmpty
+                    ? (matchedOv!['paymentMode']).toString().trim()
+                    : inv.paymentMode)));
+
+    if ((adv > 0 && adv < total && bal <= 0) ||
+        (mode.toLowerCase().contains('pending') && adv < total && bal <= 0)) {
+      bal = (total - adv).clamp(0.0, double.infinity);
+    }
+
+    final op = inv.opNumber.isNotEmpty
+        ? inv.opNumber
+        : (storedInv?.opNumber.isNotEmpty == true ? storedInv!.opNumber : (pat?.opNumber ?? ''));
+    final addr = inv.address.isNotEmpty
+        ? inv.address
+        : (storedInv?.address.isNotEmpty == true ? storedInv!.address : (pat?.address ?? ''));
+    final treat = inv.treatment.isNotEmpty
+        ? inv.treatment
+        : (storedInv?.treatment.isNotEmpty == true
+            ? storedInv!.treatment
+            : ((matchedVisit != null && (matchedVisit.treatment.isNotEmpty || matchedVisit.notes.isNotEmpty))
+                ? (matchedVisit.treatment.isNotEmpty ? matchedVisit.treatment : matchedVisit.notes)
+                : (pat?.diseaseHistory ?? '')));
+    final tNos = inv.treatmentNos > 0 ? inv.treatmentNos : (storedInv?.treatmentNos ?? 1);
+    final tRate = inv.treatmentRate > 0 ? inv.treatmentRate : (tNos > 0 ? (tCharge / tNos) : tCharge);
+
+    return inv.copyWith(
+      opNumber: op,
+      address: addr,
+      treatment: treat,
+      treatmentCharge: tCharge,
+      treatmentNos: tNos,
+      treatmentRate: tRate,
+      consultationCharge: consult,
+      xrayCharge: xray,
+      pharmacyCharge: pharm,
+      customCharges: customs,
+      totalAmount: total,
+      advancePayment: adv,
+      balanceRemaining: bal,
+      paymentMode: mode.isNotEmpty ? mode : 'Cash',
+    );
+  }
+
+  void _sortRecordsNewestFirst() {
+    String visitKey(VisitRecord v) => ApiService.sortableTimestamp(
+        v.timestamp.isNotEmpty ? v.timestamp : (v.appointmentDate.isNotEmpty ? v.appointmentDate : v.date));
+    for (int i = 0; i < _patients.length; i++) {
+      final p = _patients[i];
+      if (p.visits.length > 1) {
+        final sorted = List<VisitRecord>.from(p.visits)
+          ..sort((a, b) => visitKey(b).compareTo(visitKey(a)));
+        _patients[i] = p.copyWith(visits: sorted);
+      }
+    }
+    String patientKey(Patient p) {
+      String best = ApiService.sortableTimestamp(p.registrationDate);
+      for (final v in p.visits) {
+        final vk = visitKey(v);
+        if (vk.compareTo(best) > 0) best = vk;
+      }
+      return best;
+    }
+    _patients.sort((a, b) => patientKey(b).compareTo(patientKey(a)));
+    _invoices.sort((a, b) {
+      final dCmp = ApiService.sortableTimestamp(b.date).compareTo(ApiService.sortableTimestamp(a.date));
+      if (dCmp != 0) return dCmp;
+      return b.id.compareTo(a.id);
+    });
   }
 
   Future<void> _saveAppointmentDateOverride({
@@ -967,6 +1217,7 @@ class StorageService extends ChangeNotifier {
     _patients.clear();
     _appointments.clear();
     _invoices.clear();
+    _paymentOverridesMemory.clear();
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('manjaly_patients');
@@ -1334,6 +1585,7 @@ class StorageService extends ChangeNotifier {
 
       _invoices.clear();
       _invoices.addAll(mergedInvoices);
+      _sortRecordsNewestFirst();
 
       // Sync Inventory from Google Sheet
       _inventory.clear();
@@ -1407,7 +1659,7 @@ class StorageService extends ChangeNotifier {
       final effectiveTotalVisits = mergedVisits.length > minExpectedVisits ? mergedVisits.length : minExpectedVisits;
       final minExpectedBilled = existing.totalBilled + (patient.visits.isEmpty ? patient.totalBilled : newlyAddedBilled);
       final effectiveTotalBilled = mergedTotalBilled > minExpectedBilled ? mergedTotalBilled : minExpectedBilled;
-      _patients[idx] = Patient(
+      final movedPatient = Patient(
         id: existing.id.isNotEmpty ? existing.id : patient.id,
         opNumber: effectiveOp,
         name: patient.name.isNotEmpty ? patient.name : existing.name,
@@ -1426,11 +1678,13 @@ class StorageService extends ChangeNotifier {
         totalBilled: effectiveTotalBilled,
         visits: mergedVisits,
       );
+      _patients.removeAt(idx);
+      _patients.insert(0, movedPatient);
       if (effectiveOp.isNotEmpty) {
         for (int i = 0; i < _invoices.length; i++) {
           final inv = _invoices[i];
           if (inv.opNumber.isEmpty &&
-              ApiService.samePatientIdentity(_patients[idx], name: inv.patientName, phone: inv.phone)) {
+              ApiService.samePatientIdentity(movedPatient, name: inv.patientName, phone: inv.phone)) {
             _invoices[i] = inv.copyWith(opNumber: effectiveOp);
           }
         }
@@ -1634,6 +1888,7 @@ class StorageService extends ChangeNotifier {
           visitId: resolvedVisitId,
           date: invoice.date,
           appointmentDate: resolvedEffectiveApptDate.isNotEmpty ? resolvedEffectiveApptDate : invoice.date,
+          timestamp: DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now()),
           doctor: invoice.doctor,
           notes: invoice.notes.isNotEmpty ? invoice.notes : (invoice.treatment.isNotEmpty ? invoice.treatment : 'Clinical consultation & billing'),
           treatment: invoice.treatment,

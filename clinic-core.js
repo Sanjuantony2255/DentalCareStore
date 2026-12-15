@@ -197,6 +197,23 @@
         return String(d).trim();
     }
 
+    function sortableDateTimeKey(val) {
+        const s = String(val || '').trim();
+        if (!s) return '';
+        const ymd = normalizeYmd(s);
+        if (!ymd) return s;
+        const tMatch = s.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (tMatch) {
+            let hh = parseInt(tMatch[1], 10) || 0;
+            const mm = tMatch[2].padStart(2, '0');
+            const ss = (tMatch[3] || '00').padStart(2, '0');
+            if (/pm/i.test(s) && hh < 12) hh += 12;
+            if (/am/i.test(s) && hh === 12) hh = 0;
+            return `${ymd} ${String(hh).padStart(2, '0')}:${mm}:${ss}`;
+        }
+        return `${ymd} 00:00:00`;
+    }
+
     function extractAgeFromDob(dobVal, ageVal) {
         const numAge = parseInt(ageVal, 10);
         if (!isNaN(numAge) && numAge >= 1 && numAge <= 125) return String(numAge);
@@ -416,9 +433,13 @@
 
         const advancePayment = roundMoney(Math.max(0, parseNum(inv.advancePayment ?? inv.advancePaid ?? inv.advance)));
         const rawBal = inv.balanceRemaining ?? inv.balanceDue ?? inv.balance;
-        const balanceRemaining = (rawBal !== undefined && rawBal !== null && rawBal !== '')
+        const parsedBal = (rawBal !== undefined && rawBal !== null && rawBal !== '')
             ? roundMoney(Math.max(0, parseNum(rawBal)))
-            : (advancePayment > 0 ? roundMoney(Math.max(0, total - advancePayment)) : 0);
+            : NaN;
+        const isPendingMode = String(inv.paymentMode || '').toLowerCase().includes('pending');
+        const balanceRemaining = (!isNaN(parsedBal) && (parsedBal > 0 || advancePayment >= total || (advancePayment === 0 && !isPendingMode)))
+            ? parsedBal
+            : ((advancePayment > 0 || isPendingMode) ? roundMoney(Math.max(0, total - advancePayment)) : 0);
 
         const nos = Math.max(1, parseInt(inv.treatmentNos || inv.nos, 10) || 1);
         const rate = roundMoney(parseNum(inv.treatmentRate || inv.rate) || (nos > 0 && tCharge > 0 ? tCharge / nos : tCharge));
@@ -943,7 +964,8 @@
                     balanceRemaining: (() => {
                         const a = colAdvance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colAdvance)))) : 0;
                         const rawB = colBalance >= 0 ? safeCell(r, colBalance) : '';
-                        if (rawB !== '') return roundMoney(Math.max(0, parseNum(rawB)));
+                        const b = rawB !== '' ? roundMoney(Math.max(0, parseNum(rawB))) : NaN;
+                        if (!isNaN(b) && (b > 0 || a >= totalAmt || a === 0)) return b;
                         return a > 0 ? roundMoney(Math.max(0, totalAmt - a)) : 0;
                     })(),
                     paymentMode: payMode,
@@ -1121,6 +1143,14 @@
                 ).trim();
 
                 const apptDateResolved = normalizeYmd(v.appointmentDate || v.date || v.timestamp) || vDate;
+                const vAdvNorm = roundMoney(Math.max(0, parseNum(v.advancePayment ?? v.advancePaid ?? v.advance)));
+                const vBalRaw = v.balanceRemaining ?? v.balanceDue ?? v.balance;
+                const vBalParsed = (vBalRaw !== undefined && vBalRaw !== null && vBalRaw !== '')
+                    ? roundMoney(Math.max(0, parseNum(vBalRaw)))
+                    : NaN;
+                const vBalNorm = (!isNaN(vBalParsed) && (vBalParsed > 0 || vAdvNorm >= vTot || vAdvNorm === 0))
+                    ? vBalParsed
+                    : (vAdvNorm > 0 ? roundMoney(Math.max(0, vTot - vAdvNorm)) : 0);
                 const cleanVisit = {
                     visitId: vIdStr,
                     visitStatus: vStatusResolved,
@@ -1147,8 +1177,8 @@
                     pharmacyCharge: parseNum(v.pharmacyCharge),
                     customCharges: parseCustomCharges(v.customCharges),
                     totalAmount: vTot,
-                    advancePayment: roundMoney(Math.max(0, parseNum(v.advancePayment ?? v.advancePaid ?? v.advance))),
-                    balanceRemaining: roundMoney(Math.max(0, parseNum(v.balanceRemaining ?? v.balanceDue ?? v.balance))),
+                    advancePayment: vAdvNorm,
+                    balanceRemaining: vBalNorm,
                     paymentMode: v.paymentMode || 'Cash',
                     invoiceNo: rawVInv,
                     driveFileUrl: v.driveFileUrl || '',
@@ -1175,6 +1205,9 @@
                     if (cleanVisit.totalAmount > 0 && !existingV.totalAmount) existingV.totalAmount = cleanVisit.totalAmount;
                     if (cleanVisit.advancePayment > 0 && !existingV.advancePayment) existingV.advancePayment = cleanVisit.advancePayment;
                     if (cleanVisit.balanceRemaining > 0 && !existingV.balanceRemaining) existingV.balanceRemaining = cleanVisit.balanceRemaining;
+                    if (existingV.advancePayment > 0 && existingV.advancePayment < existingV.totalAmount && existingV.balanceRemaining <= 0) {
+                        existingV.balanceRemaining = roundMoney(Math.max(0, existingV.totalAmount - existingV.advancePayment));
+                    }
                 } else {
                     target.visits.push(cleanVisit);
                 }
@@ -1288,6 +1321,10 @@
                     if (v.balanceRemaining > 0 && matchedInv.balanceRemaining <= 0) matchedInv.balanceRemaining = v.balanceRemaining;
                     if (matchedInv.advancePayment > 0 && v.advancePayment <= 0) v.advancePayment = matchedInv.advancePayment;
                     if (matchedInv.balanceRemaining > 0 && v.balanceRemaining <= 0) v.balanceRemaining = matchedInv.balanceRemaining;
+                    if (matchedInv.advancePayment > 0 && matchedInv.advancePayment < matchedInv.totalAmount && matchedInv.balanceRemaining <= 0) {
+                        matchedInv.balanceRemaining = roundMoney(Math.max(0, matchedInv.totalAmount - matchedInv.advancePayment));
+                        v.balanceRemaining = matchedInv.balanceRemaining;
+                    }
                     if (p.opNumber && !matchedInv.opNumber) matchedInv.opNumber = p.opNumber;
                     if (p.address && !matchedInv.address) matchedInv.address = p.address;
                     if (v.driveFileUrl && !matchedInv.driveFileUrl) matchedInv.driveFileUrl = v.driveFileUrl;
@@ -1330,28 +1367,38 @@
                 return samePatientIdentity(p, inv);
             });
             p.invoices.sort((a, b) => {
-                const dA = a.date || '';
-                const dB = b.date || '';
-                if (dB !== dA) return dB.localeCompare(dA);
-                const tA = a.timestamp || '';
-                const tB = b.timestamp || '';
-                if (tB !== tA) return tB.localeCompare(tA);
+                const kA = sortableDateTimeKey(a.timestamp || a.date || '');
+                const kB = sortableDateTimeKey(b.timestamp || b.date || '');
+                if (kB !== kA) return kB.localeCompare(kA);
                 return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
             });
             p.visits.sort((a, b) => {
-                const tA = a.timestamp || a.date || '';
-                const tB = b.timestamp || b.date || '';
-                if (tB !== tA) return tB.localeCompare(tA);
+                const kA = sortableDateTimeKey(a.timestamp || a.appointmentDate || a.date || '');
+                const kB = sortableDateTimeKey(b.timestamp || b.appointmentDate || b.date || '');
+                if (kB !== kA) return kB.localeCompare(kA);
                 return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
             });
             p.visitsCount = p.visits.length || 1;
             const visitTotal = roundMoney(p.visits.reduce((s, v) => s + parseNum(v.totalAmount), 0));
             const invTotal = roundMoney(p.invoices.reduce((s, i) => s + parseNum(i.totalAmount), 0));
             p.totalBilled = Math.max(visitTotal, invTotal);
+            const newestVisitKey = p.visits.length > 0 ? sortableDateTimeKey(p.visits[0].timestamp || p.visits[0].date) : '';
+            if (newestVisitKey && (!p.latestVisit || newestVisitKey > sortableDateTimeKey(p.latestVisit))) {
+                p.latestVisit = p.visits[0].timestamp || p.visits[0].date || p.latestVisit;
+            }
         });
 
-        patients.sort((a, b) => (b.latestVisit || '').localeCompare(a.latestVisit || ''));
-        invoices.sort((a, b) => (b.date || b.timestamp || b.invoiceNo || '').localeCompare(a.date || a.timestamp || a.invoiceNo || ''));
+        patients.sort((a, b) => {
+            const kA = sortableDateTimeKey(a.latestVisit || (a.visits[0] && (a.visits[0].timestamp || a.visits[0].appointmentDate || a.visits[0].date)) || a.firstVisit);
+            const kB = sortableDateTimeKey(b.latestVisit || (b.visits[0] && (b.visits[0].timestamp || b.visits[0].appointmentDate || b.visits[0].date)) || b.firstVisit);
+            return kB.localeCompare(kA);
+        });
+        invoices.sort((a, b) => {
+            const kA = sortableDateTimeKey(a.timestamp || a.date || '');
+            const kB = sortableDateTimeKey(b.timestamp || b.date || '');
+            if (kB !== kA) return kB.localeCompare(kA);
+            return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
+        });
 
         return { patients, invoices };
     }
@@ -1873,36 +1920,85 @@
 
     function resolveInvoicePaymentDetails(rawInv, fallbackPatient) {
         if (!rawInv) return null;
-        const p = fallbackPatient || {};
+        const localPatients = readJsonStorage(STORAGE_KEYS.patients, []);
+        const p = fallbackPatient ||
+            localPatients.find(pat => samePatientIdentity(pat, {
+                fullName: rawInv.fullName || rawInv.patientName || '',
+                phone: rawInv.phone || '',
+                opNumber: rawInv.opNumber || ''
+            })) ||
+            {};
         const invKey = cleanInvKey(rawInv.invoiceNo || rawInv.id);
         const validKey = !isPlaceholderInvKey(invKey);
         const localInvs = readJsonStorage(STORAGE_KEYS.invoices, []);
-        const richInv = validKey ? localInvs.find(i => cleanInvKey(i.invoiceNo || i.id) === invKey) : null;
-        const pVisits = Array.isArray(p.visits) ? p.visits : [];
         const rawDate = normalizeYmd(rawInv.date || rawInv.timestamp || '');
         const rawTot = parseNum(rawInv.totalAmount);
+
+        const richInv = (validKey && localInvs.find(i => cleanInvKey(i.invoiceNo || i.id) === invKey)) ||
+            localInvs.find(i => {
+                const ik = cleanInvKey(i.invoiceNo || i.id);
+                if (validKey && !isPlaceholderInvKey(ik) && ik !== invKey) return false;
+                return samePatientIdentity(i, {
+                    fullName: rawInv.fullName || rawInv.patientName || p.fullName || '',
+                    phone: rawInv.phone || p.phone || '',
+                    opNumber: rawInv.opNumber || p.opNumber || ''
+                }) && (!rawDate || !normalizeYmd(i.date || i.timestamp || '') || normalizeYmd(i.date || i.timestamp || '') === rawDate) &&
+                    (rawTot <= 0 || Math.abs(parseNum(i.totalAmount) - rawTot) < 1.0);
+            });
+
+        const pVisits = Array.isArray(p.visits) ? p.visits : [];
         const matchedVisit = pVisits.find(v => {
             const vk = cleanInvKey(v.invoiceNo);
-            if (validKey && !isPlaceholderInvKey(vk) && vk === invKey) return true;
-            const vd = normalizeYmd(v.date || v.timestamp || '');
-            return rawDate && vd && rawDate === vd && Math.abs(parseNum(v.totalAmount) - rawTot) < 1.0;
-        }) || (pVisits.length === 1 && Math.abs(parseNum(pVisits[0].totalAmount) - rawTot) < 1.0 ? pVisits[0] : null);
+            if (validKey && !isPlaceholderInvKey(vk)) return vk === invKey;
+            const vd = normalizeYmd(v.date || v.appointmentDate || v.timestamp || '');
+            return rawDate && vd && rawDate === vd && (rawTot <= 0 || Math.abs(parseNum(v.totalAmount) - rawTot) < 1.0);
+        }) || pVisits.find(v => {
+            const vk = cleanInvKey(v.invoiceNo);
+            if (validKey && !isPlaceholderInvKey(vk) && vk !== invKey) return false;
+            return rawTot > 0 && Math.abs(parseNum(v.totalAmount) - rawTot) < 1.0 && parseNum(v.advancePayment) > 0;
+        }) || (pVisits.length === 1 && !(validKey && !isPlaceholderInvKey(cleanInvKey(pVisits[0].invoiceNo)) && cleanInvKey(pVisits[0].invoiceNo) !== invKey) && (rawTot <= 0 || Math.abs(parseNum(pVisits[0].totalAmount) - rawTot) < 1.0) ? pVisits[0] : null);
+
+        const pInvs = Array.isArray(p.invoices) ? p.invoices : [];
+        const patInv = (validKey && pInvs.find(i => cleanInvKey(i.invoiceNo || i.id) === invKey)) ||
+            pInvs.find(i => {
+                const ik = cleanInvKey(i.invoiceNo || i.id);
+                if (validKey && !isPlaceholderInvKey(ik) && ik !== invKey) return false;
+                return (rawTot <= 0 || Math.abs(parseNum(i.totalAmount) - rawTot) < 1.0) && parseNum(i.advancePayment) > 0;
+            });
+
+        const resolvedTotal = parseNum(rawInv.totalAmount) ||
+            (richInv ? parseNum(richInv.totalAmount) : 0) ||
+            (patInv ? parseNum(patInv.totalAmount) : 0) ||
+            (matchedVisit ? parseNum(matchedVisit.totalAmount) : 0);
+        const resolvedAdv = parseNum(rawInv.advancePayment) ||
+            (richInv ? parseNum(richInv.advancePayment) : 0) ||
+            (patInv ? parseNum(patInv.advancePayment) : 0) ||
+            (matchedVisit ? parseNum(matchedVisit.advancePayment) : 0);
+        const resolvedBal = parseNum(rawInv.balanceRemaining) ||
+            (richInv ? parseNum(richInv.balanceRemaining) : 0) ||
+            (patInv ? parseNum(patInv.balanceRemaining) : 0) ||
+            (matchedVisit ? parseNum(matchedVisit.balanceRemaining) : 0);
 
         const norm = normalizeInvoiceRecord({
             ...(matchedVisit || {}),
+            ...(patInv || {}),
             ...(richInv || {}),
             ...rawInv,
-            consultationCharge: parseNum(rawInv.consultationCharge) || (richInv ? parseNum(richInv.consultationCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.consultationCharge) : 0),
-            xrayCharge: parseNum(rawInv.xrayCharge) || (richInv ? parseNum(richInv.xrayCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.xrayCharge) : 0),
-            pharmacyCharge: parseNum(rawInv.pharmacyCharge) || (richInv ? parseNum(richInv.pharmacyCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.pharmacyCharge) : 0),
-            advancePayment: parseNum(rawInv.advancePayment) || (richInv ? parseNum(richInv.advancePayment) : 0) || (matchedVisit ? parseNum(matchedVisit.advancePayment) : 0),
-            balanceRemaining: parseNum(rawInv.balanceRemaining) || (richInv ? parseNum(richInv.balanceRemaining) : 0) || (matchedVisit ? parseNum(matchedVisit.balanceRemaining) : 0),
+            totalAmount: resolvedTotal,
+            consultationCharge: parseNum(rawInv.consultationCharge) || (richInv ? parseNum(richInv.consultationCharge) : 0) || (patInv ? parseNum(patInv.consultationCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.consultationCharge) : 0),
+            xrayCharge: parseNum(rawInv.xrayCharge) || (richInv ? parseNum(richInv.xrayCharge) : 0) || (patInv ? parseNum(patInv.xrayCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.xrayCharge) : 0),
+            pharmacyCharge: parseNum(rawInv.pharmacyCharge) || (richInv ? parseNum(richInv.pharmacyCharge) : 0) || (patInv ? parseNum(patInv.pharmacyCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.pharmacyCharge) : 0),
+            advancePayment: resolvedAdv,
+            balanceRemaining: resolvedBal,
             customCharges: (Array.isArray(rawInv.customCharges) && rawInv.customCharges.length) ? rawInv.customCharges : ((richInv && richInv.customCharges) || (matchedVisit && matchedVisit.customCharges) || []),
-            treatment: rawInv.treatment || (richInv && richInv.treatment) || (matchedVisit && (matchedVisit.treatment || matchedVisit.diseaseHistory)) || ''
+            treatment: rawInv.treatment || (richInv && richInv.treatment) || (patInv && patInv.treatment) || (matchedVisit && (matchedVisit.treatment || matchedVisit.diseaseHistory)) || ''
         }, p);
 
         if (norm) {
             applyPaymentDetailsOverrides(null, [norm]);
+            if (norm.advancePayment > 0 && norm.advancePayment < norm.totalAmount && norm.balanceRemaining <= 0) {
+                norm.balanceRemaining = roundMoney(Math.max(0, norm.totalAmount - norm.advancePayment));
+            }
         }
         return norm;
     }
@@ -2529,6 +2625,14 @@ Thank you!
             date: payload.date || normalizeYmd(payload.timestamp) || localDateYmd(),
             timestamp: payload.timestamp || localTimestampStr()
         });
+        if (localInv) {
+            upsertLocalPatient({
+                ...payload,
+                ...localInv,
+                visitStatus: payload.visitStatus || 'Invoice Generated'
+            }, localInv);
+            savePaymentDetailsOverride({ ...localInv, visitId: payload.visitId || '' });
+        }
 
         try {
             const res = await fetchWithTimeout(SCRIPT_URL, {
@@ -2560,6 +2664,14 @@ Thank you!
                     advancePayment: payload.advancePayment !== undefined ? parseNum(payload.advancePayment) : localInv.advancePayment,
                     balanceRemaining: payload.balanceRemaining !== undefined ? parseNum(payload.balanceRemaining) : localInv.balanceRemaining
                 });
+                if (merged) {
+                    upsertLocalPatient({
+                        ...payload,
+                        ...merged,
+                        visitStatus: payload.visitStatus || 'Invoice Generated'
+                    }, merged);
+                    savePaymentDetailsOverride({ ...merged, visitId: payload.visitId || '' });
+                }
                 return { ok: true, synced: true, invoice: merged };
             }
             return { ok: true, synced: false, invoice: localInv, warning: (result && result.message) || 'Saved locally' };
@@ -3107,6 +3219,7 @@ Thank you!
         localDateYmd,
         localTimestampStr,
         normalizeYmd,
+        sortableDateTimeKey,
         formatDisplayDate,
         extractAgeFromDob,
         isDummyPatient,

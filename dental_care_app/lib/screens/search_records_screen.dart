@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/invoice_receipt_dialog.dart';
 import '../widgets/empty_state_view.dart';
+import 'advance_balance_screen.dart';
 
 class SearchRecordsScreen extends StatefulWidget {
   final StorageService storage;
@@ -70,9 +71,10 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
   }
 
   void _openInvoice(Invoice inv) {
+    final resolved = widget.storage.resolveInvoiceWithStoredData(inv);
     showDialog(
       context: context,
-      builder: (_) => InvoiceReceiptDialog(invoice: inv),
+      builder: (_) => InvoiceReceiptDialog(invoice: resolved),
     );
   }
 
@@ -176,22 +178,25 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
     final tNos = inv.treatmentNos > 0 ? inv.treatmentNos : 1;
     final tRate = inv.treatmentRate > 0 ? inv.treatmentRate : (tNos > 0 ? (tCharge / tNos) : tCharge);
 
-    return inv.copyWith(
-      opNumber: op,
-      address: addr,
-      patientName: name,
-      phone: phone,
-      doctor: doc,
-      treatment: treatment,
-      treatmentCharge: tCharge,
-      treatmentNos: tNos,
-      treatmentRate: tRate,
-      consultationCharge: consult,
-      xrayCharge: xray,
-      pharmacyCharge: pharm,
-      advancePayment: advPay,
-      balanceRemaining: balRem,
-      customCharges: customs,
+    return widget.storage.resolveInvoiceWithStoredData(
+      inv.copyWith(
+        opNumber: op,
+        address: addr,
+        patientName: name,
+        phone: phone,
+        doctor: doc,
+        treatment: treatment,
+        treatmentCharge: tCharge,
+        treatmentNos: tNos,
+        treatmentRate: tRate,
+        consultationCharge: consult,
+        xrayCharge: xray,
+        pharmacyCharge: pharm,
+        advancePayment: advPay,
+        balanceRemaining: balRem,
+        customCharges: customs,
+      ),
+      patient: p,
     );
   }
 
@@ -1166,7 +1171,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
               p.address.toLowerCase().contains(query);
         }).toList();
 
-        // 2. Matched Invoices
+        // 2. Matched Invoices (resolved so advance & balance are always populated)
         final matchedInvoices = allInvoices.where((inv) {
           if (query.isEmpty) return false;
           final invDigits = inv.phone.replaceAll(RegExp(r'\D'), '');
@@ -1184,7 +1189,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           // Also match if linked patient matches by OP, phone+name, or identity
           return matchedPatients.any((p) =>
               ApiService.samePatientIdentity(p, name: inv.patientName, phone: inv.phone, opNumber: inv.opNumber));
-        }).toList();
+        }).map((inv) => widget.storage.resolveInvoiceWithStoredData(inv)).toList();
 
         // 3. Matched Appointments
         final matchedAppointments = allAppointments.where((apt) {
@@ -1390,11 +1395,28 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
           ),
           const SizedBox(height: 20),
 
-          // Quick Suggestion Chips
+          // Quick Lookups
           const Text(
             '⚡ Quick Lookups',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
           ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => AdvanceBalanceScreen(storage: widget.storage)),
+              );
+            },
+            icon: const Icon(Icons.account_balance_wallet_outlined, size: 18, color: AppTheme.primaryTeal),
+            label: const Text('View All Advances & Balance Amounts'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.primaryDark,
+              side: const BorderSide(color: AppTheme.primaryTeal),
+              padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 14),
+            ),
+          ),
+          const SizedBox(height: 12),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,

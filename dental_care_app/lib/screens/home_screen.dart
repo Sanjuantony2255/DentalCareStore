@@ -11,6 +11,7 @@ import 'appointments_screen.dart';
 import 'patients_screen.dart';
 import 'search_records_screen.dart';
 import 'accounts_screen.dart';
+import 'advance_balance_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final StorageService storage;
@@ -386,6 +387,16 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               const SizedBox(width: 6),
               IconButton(
+                icon: const Icon(Icons.account_balance_wallet_outlined, color: AppTheme.primaryTeal),
+                tooltip: 'Advance & Balance Details',
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => AdvanceBalanceScreen(storage: widget.storage)),
+                  );
+                },
+              ),
+              IconButton(
                 icon: const Icon(Icons.sync_rounded, color: AppTheme.primaryTeal),
                 tooltip: 'Sync with GitHub Cloud & Google Sheet',
                 onPressed: () => _handleSyncGoogleSheet(context),
@@ -579,6 +590,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       _drawerItem(2, Icons.calendar_month_outlined, 'Appointments & Calendar'),
                       _drawerItem(3, Icons.people_alt_outlined, 'Patients Directory'),
                       _drawerItem(4, Icons.search_outlined, 'Search Records & Invoices'),
+                      ListTile(
+                        leading: const Icon(Icons.account_balance_wallet_outlined, color: AppTheme.primaryTeal),
+                        title: const Text(
+                          'Advance & Balance',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF334155)),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                        onTap: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => AdvanceBalanceScreen(storage: widget.storage)),
+                          );
+                        },
+                      ),
                       _drawerItem(
                         5,
                         isAdmin ? Icons.bar_chart_outlined : Icons.lock_outline,

@@ -14,6 +14,7 @@ import 'package:dental_care_app/screens/patients_screen.dart';
 import 'package:dental_care_app/screens/search_records_screen.dart';
 import 'package:dental_care_app/screens/home_screen.dart';
 import 'package:dental_care_app/screens/accounts_screen.dart';
+import 'package:dental_care_app/screens/advance_balance_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -2007,6 +2008,181 @@ void main() {
       expect(html.contains('- Manjaly Dental Care</title>'), false);
       expect(html.contains('.clinic-name {'), true);
       expect(html.contains('display: none'), true);
+    });
+
+    testWidgets('DoctorScreen and PatientsScreen show latest patient first and AdvanceBalanceScreen shows resolved amounts', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService();
+      await storage.initialize();
+      await storage.clearAllDataLocally();
+
+      final todayYmd = DateTime.now().toIso8601String().substring(0, 10);
+      final olderPatient = Patient(
+        id: 'PAT-OLD-1',
+        opNumber: 'OP-101',
+        name: 'Morning Patient',
+        phone: '9847000101',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '$todayYmd 09:00:00',
+        visits: [
+          VisitRecord(
+            visitId: 'VIS-OLD-1',
+            date: todayYmd,
+            appointmentDate: todayYmd,
+            timestamp: '$todayYmd 09:00:00',
+            doctor: 'Dr. Jeswin Jose BDS',
+            notes: 'Checkup',
+            invoiceId: 'INV-OLD-101',
+            status: 'Pending',
+            amount: 0.0,
+          ),
+        ],
+      );
+      final newerPatient = Patient(
+        id: 'PAT-NEW-1',
+        opNumber: 'OP-102',
+        name: 'Latest Patient',
+        phone: '9847000102',
+        gender: 'Female',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '$todayYmd 11:45:00',
+        visits: [
+          VisitRecord(
+            visitId: 'VIS-NEW-1',
+            date: todayYmd,
+            appointmentDate: todayYmd,
+            timestamp: '$todayYmd 11:45:00',
+            doctor: 'Dr. Jeswin Jose BDS',
+            notes: 'RCT',
+            treatment: 'RCT',
+            invoiceId: 'INV-NEW-102',
+            status: 'Invoice Generated',
+            amount: 2500.0,
+            consultationCharge: 300.0,
+            treatmentCharge: 2200.0,
+            advancePayment: 1000.0,
+            balanceRemaining: 1500.0,
+            paymentMode: 'UPI / Online',
+          ),
+        ],
+      );
+
+      await storage.savePatient(olderPatient);
+      await storage.savePatient(newerPatient);
+      await storage.saveInvoice(
+        Invoice(
+          id: 'INV-NEW-102',
+          patientName: 'Latest Patient',
+          phone: '9847000102',
+          opNumber: 'OP-102',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: todayYmd,
+          consultationCharge: 300.0,
+          treatmentCharge: 2200.0,
+          treatment: 'RCT',
+          totalAmount: 2500.0,
+          advancePayment: 1000.0,
+          balanceRemaining: 1500.0,
+          paymentMode: 'UPI / Online',
+        ),
+        visitId: 'VIS-NEW-1',
+        visitStatus: 'Invoice Generated',
+        visitDate: todayYmd,
+      );
+
+      // Stale/zero-balance lookup resolves back to 1000 / 1500
+      final resolved = storage.resolveInvoiceWithStoredData(
+        Invoice(
+          id: 'INV-NEW-102',
+          patientName: 'Latest Patient',
+          phone: '9847000102',
+          opNumber: 'OP-102',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: todayYmd,
+          totalAmount: 2500.0,
+          advancePayment: 0.0,
+          balanceRemaining: 0.0,
+          paymentMode: 'Cash',
+        ),
+      );
+      expect(resolved.advancePayment, 1000.0);
+      expect(resolved.balanceRemaining, 1500.0);
+
+      // Even if only advance is present and balance came back 0, balance reconciles to total - advance
+      final repairedBal = storage.resolveInvoiceWithStoredData(
+        Invoice(
+          id: 'INV-REPAIR-1',
+          patientName: 'Repair Patient',
+          phone: '9847000999',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: todayYmd,
+          totalAmount: 1800.0,
+          advancePayment: 600.0,
+          balanceRemaining: 0.0,
+          paymentMode: 'UPI / Online',
+        ),
+      );
+      expect(repairedBal.balanceRemaining, 1200.0);
+
+      // DoctorScreen: Today pending vs Invoice Generated order; also two same-status items show latest first
+      await tester.pumpWidget(MaterialApp(home: PatientsScreen(storage: storage)));
+      await tester.pumpAndSettle();
+      final latestY = tester.getTopLeft(find.text('Latest Patient')).dy;
+      final morningY = tester.getTopLeft(find.text('Morning Patient')).dy;
+      expect(latestY < morningY, true);
+
+      // DoctorScreen: add a second Pending patient later at 12:15 and confirm it renders above Morning Patient (09:00)
+      await storage.savePatient(Patient(
+        id: 'PAT-NEW-2',
+        opNumber: 'OP-103',
+        name: 'Noon Pending',
+        phone: '9847000103',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: '$todayYmd 12:15:00',
+        visits: [
+          VisitRecord(
+            visitId: 'VIS-NEW-2',
+            date: todayYmd,
+            appointmentDate: todayYmd,
+            timestamp: '$todayYmd 12:15:00',
+            doctor: 'Dr. Jeswin Jose BDS',
+            notes: 'Scaling',
+            invoiceId: '',
+            status: 'Pending',
+            amount: 0.0,
+          ),
+        ],
+      ));
+      await storage.setUserRole('doctor');
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorScreen(storage: storage))));
+      await tester.pumpAndSettle();
+      final noonY = tester.getTopLeft(find.text('Noon Pending')).dy;
+      final mornDocY = tester.getTopLeft(find.text('Morning Patient')).dy;
+      expect(noonY < mornDocY, true);
+
+      // AdvanceBalanceScreen on 360px width shows Advance Paid & Balance Due and opens InvoiceReceiptDialog
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(MaterialApp(home: AdvanceBalanceScreen(storage: storage)));
+      await tester.pumpAndSettle();
+      expect(find.text('Total Advance Paid'), findsOneWidget);
+      expect(find.text('Total Balance Due'), findsOneWidget);
+      expect(find.text('Latest Patient'), findsOneWidget);
+      expect(find.textContaining('1,000.00'), findsWidgets);
+      expect(find.textContaining('1,500.00'), findsWidgets);
+
+      await tester.tap(find.text('Show Invoice').first);
+      await tester.pumpAndSettle();
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      expect(find.text('1000.00'), findsOneWidget);
+      expect(find.text('1500.00'), findsOneWidget);
     });
   });
 }

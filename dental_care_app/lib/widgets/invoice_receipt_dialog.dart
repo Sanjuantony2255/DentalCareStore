@@ -1139,10 +1139,13 @@ ${breakdownList.join('\n')}
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Advance Paid Rs:',
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                          const Expanded(
+                            child: Text(
+                              'Advance Paid Rs:',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             invoice.advancePayment.toStringAsFixed(2),
                             style: const TextStyle(
@@ -1163,10 +1166,13 @@ ${breakdownList.join('\n')}
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Balance Remaining Rs:',
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                          const Expanded(
+                            child: Text(
+                              'Balance Remaining Rs:',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                            ),
                           ),
+                          const SizedBox(width: 8),
                           Text(
                             invoice.balanceRemaining.toStringAsFixed(2),
                             style: TextStyle(
@@ -1187,16 +1193,22 @@ ${breakdownList.join('\n')}
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Payment Mode:',
-                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                          const Expanded(
+                            child: Text(
+                              'Payment Mode:',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                            ),
                           ),
-                          Text(
-                            invoice.paymentMode,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.black,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              invoice.paymentMode,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.black,
+                              ),
                             ),
                           ),
                         ],

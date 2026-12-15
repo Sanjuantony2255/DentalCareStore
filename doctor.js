@@ -163,13 +163,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (st === 'Completed') completedTotal++;
                 const rawSort = v.appointmentDate || v.date || v.timestamp || p.latestVisit || '';
                 const ymd = C.normalizeYmd(v.appointmentDate || v.date || v.timestamp || p.latestVisit) || '';
+                const sortTs = C.sortableDateTimeKey(v.timestamp || v.date || v.appointmentDate || p.latestVisit || '');
                 items.push({
                     patient: p,
                     visit: v,
                     visitIndex: vIdx,
                     status: st,
                     visitDateYmd: ymd,
-                    sortDate: ymd || rawSort
+                    sortDate: ymd || rawSort,
+                    sortTs: sortTs
                 });
             });
         });
@@ -182,7 +184,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (dateCmp !== 0) return dateCmp;
             const rA = rank[a.status] ?? 2;
             const rB = rank[b.status] ?? 2;
-            return rA - rB;
+            if (rA !== rB) return rA - rB;
+            return String(b.sortTs || '').localeCompare(String(a.sortTs || ''));
         });
         return items;
     }

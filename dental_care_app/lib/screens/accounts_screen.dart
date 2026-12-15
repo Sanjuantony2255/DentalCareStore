@@ -58,9 +58,10 @@ class _AccountsScreenState extends State<AccountsScreen> {
   }
 
   void _openInvoice(Invoice inv) {
+    final resolved = widget.storage.resolveInvoiceWithStoredData(inv);
     showDialog(
       context: context,
-      builder: (_) => InvoiceReceiptDialog(invoice: inv),
+      builder: (_) => InvoiceReceiptDialog(invoice: resolved),
     );
   }
 

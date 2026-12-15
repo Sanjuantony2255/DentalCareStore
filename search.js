@@ -970,7 +970,12 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         });
 
-        allInvoices.sort((a, b) => (b.date || b.invoiceNo || '').localeCompare(a.date || a.invoiceNo || ''));
+        allInvoices.sort((a, b) => {
+            const kA = C.sortableDateTimeKey(a.timestamp || a.date || '');
+            const kB = C.sortableDateTimeKey(b.timestamp || b.date || '');
+            if (kB !== kA) return kB.localeCompare(kA);
+            return (b.invoiceNo || '').localeCompare(a.invoiceNo || '');
+        });
 
         const invoicesCountBadge = document.getElementById('invoicesCountBadge');
         if (invoicesCountBadge) invoicesCountBadge.textContent = `${allInvoices.length} Invoices Recorded`;
@@ -1057,6 +1062,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const merged = C.resolveInvoicePaymentDetails({
             ...visit,
             ...(richInv || {}),
+            totalAmount: C.parseNum(richInv && richInv.totalAmount) || C.parseNum(visit.totalAmount),
             advancePayment: C.parseNum(richInv && richInv.advancePayment) || C.parseNum(visit.advancePayment),
             balanceRemaining: C.parseNum(richInv && richInv.balanceRemaining) || C.parseNum(visit.balanceRemaining),
             invoiceNo: visit.invoiceNo || (richInv && richInv.invoiceNo) || ('INV-' + C.localDateYmd().replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000))
@@ -1081,6 +1087,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ...(matchedVisit || {}),
             ...(richInv || {}),
             ...inv,
+            totalAmount: C.parseNum(inv.totalAmount) || (richInv ? C.parseNum(richInv.totalAmount) : 0) || (matchedVisit ? C.parseNum(matchedVisit.totalAmount) : 0),
             consultationCharge: C.parseNum(inv.consultationCharge) || (richInv ? C.parseNum(richInv.consultationCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.consultationCharge) : 0),
             xrayCharge: C.parseNum(inv.xrayCharge) || (richInv ? C.parseNum(richInv.xrayCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.xrayCharge) : 0),
             pharmacyCharge: C.parseNum(inv.pharmacyCharge) || (richInv ? C.parseNum(richInv.pharmacyCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.pharmacyCharge) : 0),
