@@ -126,6 +126,7 @@ class StorageService extends ChangeNotifier {
       await _applyPendingIntakeVisits(_patients);
       await _applySavedVisitStatusOverrides(_patients);
       await _applySavedAppointmentDateOverrides(_patients);
+      await _applySavedPaymentDetailsOverrides(_patients, _invoices);
       _deduplicatePatientVisits(_patients);
     } catch (e) {
       _patients.clear();
@@ -514,6 +515,173 @@ class StorageService extends ChangeNotifier {
     }
   }
 
+  Future<void> _savePaymentDetailsOverride({
+    required Invoice invoice,
+    String visitId = '',
+  }) async {
+    try {
+      final cleanInv = ApiService.isPlaceholderInvoiceId(invoice.id) ? '' : invoice.id.trim();
+      final vid = visitId.trim();
+      if (vid.isEmpty && cleanInv.isEmpty && invoice.advancePayment <= 0 && invoice.balanceRemaining <= 0) {
+        return;
+      }
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_payment_details_overrides');
+      final List<Map<String, dynamic>> list = [];
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is List) {
+          for (final item in dec) {
+            if (item is Map) list.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      final normDate = ApiService.normalizeYmd(invoice.date);
+      final entry = {
+        'visitId': vid,
+        'invoiceId': cleanInv,
+        'opNumber': invoice.opNumber.trim(),
+        'phone': invoice.phone.trim(),
+        'fullName': invoice.patientName.trim(),
+        'visitDate': normDate,
+        'totalAmount': invoice.totalAmount,
+        'advancePayment': invoice.advancePayment,
+        'balanceRemaining': invoice.balanceRemaining,
+        'paymentMode': invoice.paymentMode,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+      };
+      String cleanInvKey(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
+      final entryInvKey = cleanInvKey(cleanInv);
+      list.removeWhere((item) {
+        final iVid = (item['visitId'] ?? '').toString().trim();
+        if (vid.isNotEmpty && iVid.isNotEmpty && iVid == vid) return true;
+        final iInvKey = cleanInvKey((item['invoiceId'] ?? '').toString());
+        if (entryInvKey.isNotEmpty && iInvKey.isNotEmpty && iInvKey == entryInvKey) return true;
+        final iDate = (item['visitDate'] ?? '').toString().trim();
+        final iTot = (item['totalAmount'] as num?)?.toDouble() ?? 0.0;
+        final iName = (item['fullName'] ?? '').toString().trim().toLowerCase();
+        final iPhone = (item['phone'] ?? '').toString().replaceAll(RegExp(r'\D'), '');
+        final pPhone = invoice.phone.replaceAll(RegExp(r'\D'), '');
+        final sameName = iName.isNotEmpty && iName == invoice.patientName.trim().toLowerCase();
+        final samePhone = iPhone.isNotEmpty && pPhone.isNotEmpty &&
+            (iPhone == pPhone || (iPhone.length >= 10 && pPhone.length >= 10 && iPhone.substring(iPhone.length - 10) == pPhone.substring(pPhone.length - 10)));
+        return (sameName && (samePhone || pPhone.isEmpty)) &&
+            (normDate.isEmpty || iDate.isEmpty || iDate == normDate) &&
+            (iTot - invoice.totalAmount).abs() < 1.0;
+      });
+      list.add(entry);
+      final trimmed = list.length > 300 ? list.sublist(list.length - 300) : list;
+      await prefs.setString('manjaly_payment_details_overrides', jsonEncode(trimmed));
+    } catch (_) {}
+  }
+
+  Future<void> _applySavedPaymentDetailsOverrides(
+    List<Patient> targetPatients,
+    List<Invoice> targetInvoices,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('manjaly_payment_details_overrides');
+      if (raw == null || raw.isEmpty) return;
+      final dec = jsonDecode(raw);
+      if (dec is! List || dec.isEmpty) return;
+
+      final now = DateTime.now().millisecondsSinceEpoch;
+      const recentWindowMs = 10 * 60 * 1000;
+      final remaining = <Map<String, dynamic>>[];
+
+      String cleanInvKey(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'^inv-'), '');
+
+      for (final rawItem in dec) {
+        if (rawItem is! Map) continue;
+        final ov = Map<String, dynamic>.from(rawItem);
+        final vid = (ov['visitId'] ?? '').toString().trim();
+        final invId = (ov['invoiceId'] ?? '').toString().trim();
+        final ovInvKey = cleanInvKey(invId);
+        final vDate = ApiService.normalizeYmd((ov['visitDate'] ?? '').toString());
+        final op = (ov['opNumber'] ?? '').toString().trim();
+        final phone = (ov['phone'] ?? '').toString().trim();
+        final name = (ov['fullName'] ?? '').toString().trim();
+        final ovTot = (ov['totalAmount'] as num?)?.toDouble() ?? 0.0;
+        final ovAdv = (ov['advancePayment'] as num?)?.toDouble() ?? 0.0;
+        final ovBal = (ov['balanceRemaining'] as num?)?.toDouble() ?? 0.0;
+        final ovMode = (ov['paymentMode'] ?? '').toString().trim();
+        final updatedAt = (ov['updatedAt'] as num?)?.toInt() ?? 0;
+        final isRecent = (now - updatedAt) < recentWindowMs;
+        bool matchedCloudExact = false;
+
+        for (int i = 0; i < targetInvoices.length; i++) {
+          final inv = targetInvoices[i];
+          final cInvKey = cleanInvKey(inv.id);
+          final idMatch = ovInvKey.isNotEmpty && cInvKey.isNotEmpty && ovInvKey == cInvKey;
+          final cDate = ApiService.normalizeYmd(inv.date);
+          final fallbackMatch = ovInvKey.isEmpty &&
+              ApiService.samePatientIdentity(
+                Patient(id: '', opNumber: op, name: name, phone: phone, gender: '', doctor: '', registrationDate: ''),
+                name: inv.patientName,
+                phone: inv.phone,
+                opNumber: inv.opNumber,
+              ) &&
+              (vDate.isEmpty || cDate.isEmpty || vDate == cDate) &&
+              (ovTot <= 0 || (inv.totalAmount - ovTot).abs() < 1.0);
+          if (!idMatch && !fallbackMatch) continue;
+
+          if ((inv.advancePayment - ovAdv).abs() < 0.01 && (inv.balanceRemaining - ovBal).abs() < 0.01) {
+            matchedCloudExact = true;
+            continue;
+          }
+          if ((inv.advancePayment <= 0 && inv.balanceRemaining <= 0 && (ovAdv > 0 || ovBal > 0)) || isRecent) {
+            targetInvoices[i] = inv.copyWith(
+              advancePayment: ovAdv,
+              balanceRemaining: ovBal,
+              paymentMode: (ovMode.isNotEmpty && inv.paymentMode == 'Cash' && ovMode != 'Cash') ? ovMode : inv.paymentMode,
+            );
+          }
+        }
+
+        for (int pIdx = 0; pIdx < targetPatients.length; pIdx++) {
+          final pat = targetPatients[pIdx];
+          if (!ApiService.samePatientIdentity(pat, name: name, phone: phone, opNumber: op)) continue;
+          final visits = List<VisitRecord>.from(pat.visits);
+          bool pChanged = false;
+          for (int vIdx = 0; vIdx < visits.length; vIdx++) {
+            final v = visits[vIdx];
+            final vInvKey = cleanInvKey(v.invoiceId);
+            final idMatch = (vid.isNotEmpty && v.visitId == vid) ||
+                (ovInvKey.isNotEmpty && vInvKey.isNotEmpty && ovInvKey == vInvKey);
+            final vd = ApiService.normalizeYmd(v.date);
+            final fallbackMatch = vid.isEmpty && ovInvKey.isEmpty &&
+                (vDate.isEmpty || vd.isEmpty || vDate == vd) &&
+                (ovTot <= 0 || (v.amount - ovTot).abs() < 1.0);
+            if (!idMatch && !fallbackMatch) continue;
+
+            if ((v.advancePayment - ovAdv).abs() < 0.01 && (v.balanceRemaining - ovBal).abs() < 0.01) {
+              matchedCloudExact = true;
+              continue;
+            }
+            if ((v.advancePayment <= 0 && v.balanceRemaining <= 0 && (ovAdv > 0 || ovBal > 0)) || isRecent) {
+              visits[vIdx] = v.copyWith(
+                advancePayment: ovAdv,
+                balanceRemaining: ovBal,
+                paymentMode: (ovMode.isNotEmpty && v.paymentMode == 'Cash' && ovMode != 'Cash') ? ovMode : v.paymentMode,
+              );
+              pChanged = true;
+            }
+          }
+          if (pChanged) {
+            targetPatients[pIdx] = pat.copyWith(visits: visits);
+          }
+        }
+
+        if (!matchedCloudExact && (ovAdv > 0 || ovBal > 0 || isRecent)) {
+          remaining.add(ov);
+        }
+      }
+
+      await prefs.setString('manjaly_payment_details_overrides', jsonEncode(remaining));
+    } catch (_) {}
+  }
+
   Future<void> _saveAppointmentDateOverride({
     required Patient patient,
     String visitId = '',
@@ -808,6 +976,7 @@ class StorageService extends ChangeNotifier {
       await prefs.remove('manjaly_visit_status_overrides');
       await prefs.remove('manjaly_appointment_date_overrides');
       await prefs.remove('manjaly_pending_intake_visits');
+      await prefs.remove('manjaly_payment_details_overrides');
     } catch (_) {}
     await _persist();
     notifyListeners();
@@ -1029,8 +1198,11 @@ class StorageService extends ChangeNotifier {
             }
           }
           if (matchedVisit == null) {
+            final invYmd = ApiService.normalizeYmd(inv.date);
             for (final v in pat.visits) {
-              if (v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date))) {
+              final vYmd = ApiService.normalizeYmd(v.date);
+              if ((invYmd.isNotEmpty && vYmd.isNotEmpty && invYmd == vYmd) ||
+                  (v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date)))) {
                 if ((v.amount - inv.totalAmount).abs() < 1.0) {
                   matchedVisit = v;
                   break;
@@ -1122,6 +1294,41 @@ class StorageService extends ChangeNotifier {
               customCharges: updatedCustoms,
             );
           }
+        }
+      }
+
+      await _applySavedPaymentDetailsOverrides(_patients, mergedInvoices);
+
+      // Ensure matching visits also reflect invoice advance/balance if sheet visit lacked them
+      for (final inv in mergedInvoices) {
+        if (inv.advancePayment <= 0 && inv.balanceRemaining <= 0) continue;
+        final pIdx = _patients.indexWhere((p) => ApiService.samePatientIdentity(
+              p,
+              name: inv.patientName,
+              phone: inv.phone,
+              opNumber: inv.opNumber,
+            ));
+        if (pIdx < 0) continue;
+        final pat = _patients[pIdx];
+        final visits = List<VisitRecord>.from(pat.visits);
+        final cId = cleanInvId(inv.id);
+        final invYmd = ApiService.normalizeYmd(inv.date);
+        bool changed = false;
+        for (int vi = 0; vi < visits.length; vi++) {
+          final v = visits[vi];
+          final vId = cleanInvId(v.invoiceId);
+          final idMatch = cId.isNotEmpty && cId != 'sheet' && cId != 'inv-sheet' && vId == cId;
+          final dateAmtMatch = invYmd.isNotEmpty && ApiService.normalizeYmd(v.date) == invYmd && (v.amount - inv.totalAmount).abs() < 1.0;
+          if ((idMatch || dateAmtMatch) && (v.advancePayment <= 0 && v.balanceRemaining <= 0)) {
+            visits[vi] = v.copyWith(
+              advancePayment: inv.advancePayment > 0 ? inv.advancePayment : v.advancePayment,
+              balanceRemaining: inv.balanceRemaining > 0 ? inv.balanceRemaining : v.balanceRemaining,
+            );
+            changed = true;
+          }
+        }
+        if (changed) {
+          _patients[pIdx] = pat.copyWith(visits: visits);
         }
       }
 
@@ -1495,6 +1702,10 @@ class StorageService extends ChangeNotifier {
             registrationDate: invoice.date,
           );
     final effectiveStatus = visitStatus ?? 'Invoice Generated';
+    await _savePaymentDetailsOverride(
+      invoice: invoice,
+      visitId: resolvedVisitId,
+    );
     await _saveVisitStatusOverride(
       patient: targetPatient,
       visitId: resolvedVisitId,

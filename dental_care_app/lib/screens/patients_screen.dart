@@ -101,8 +101,11 @@ class _PatientsScreenState extends State<PatientsScreen> {
     }
     // Match by date AND amount if not matched by ID yet (handles same-day revisits accurately)
     if (matchedVisit == null) {
+      final invYmd = ApiService.normalizeYmd(inv.date);
       for (final v in p.visits) {
-        if (v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date))) {
+        final vYmd = ApiService.normalizeYmd(v.date);
+        if ((invYmd.isNotEmpty && vYmd.isNotEmpty && invYmd == vYmd) ||
+            (v.date.isNotEmpty && (inv.date == v.date || inv.date.contains(v.date) || v.date.contains(inv.date)))) {
           if ((v.amount - inv.totalAmount).abs() < 1.0) {
             matchedVisit = v;
             break;
@@ -1037,6 +1040,13 @@ class _PatientsScreenState extends State<PatientsScreen> {
                                       : 'By ${visit.doctor} • Status: ${visit.status}',
                                   style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
                                 ),
+                                if (visit.advancePayment > 0 || visit.balanceRemaining > 0) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Advance: ${currency.format(visit.advancePayment)} • Balance: ${currency.format(visit.balanceRemaining)}',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                                  ),
+                                ],
                                 const SizedBox(height: 8),
                                 if (visit.invoiceId.trim().isNotEmpty || visit.amount > 0)
                                   Row(

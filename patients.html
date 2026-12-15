@@ -362,16 +362,25 @@
                                 <td colspan="4" class="ref-inv-net-label">Net Amount Rs:</td>
                                 <td class="ref-inv-net-val" id="invModalTotal">0.00</td>
                             </tr>
-                            <tr class="ref-inv-net-row ref-inv-advance-row" id="invModalAdvanceRow" style="display: none;">
-                                <td colspan="4" class="ref-inv-net-label">Advance Paid Rs:</td>
-                                <td class="ref-inv-net-val" id="invModalAdvance">0.00</td>
-                            </tr>
-                            <tr class="ref-inv-net-row ref-inv-balance-row" id="invModalBalanceRow" style="display: none;">
-                                <td colspan="4" class="ref-inv-net-label">Balance Remaining Rs:</td>
-                                <td class="ref-inv-net-val" id="invModalBalance">0.00</td>
-                            </tr>
                         </tfoot>
                     </table>
+                    <div class="ref-inv-adv-bal-section" id="invModalAdvanceBalanceSection">
+                        <div class="ref-inv-adv-bal-title">Advance &amp; Balance Details</div>
+                        <div class="ref-inv-adv-bal-grid">
+                            <div class="ref-inv-adv-bal-item" id="invModalAdvanceRow">
+                                <span class="adv-bal-lbl">Advance Paid Rs:</span>
+                                <span class="adv-bal-val" id="invModalAdvance">0.00</span>
+                            </div>
+                            <div class="ref-inv-adv-bal-item" id="invModalBalanceRow">
+                                <span class="adv-bal-lbl">Balance Remaining Rs:</span>
+                                <span class="adv-bal-val" id="invModalBalance">0.00</span>
+                            </div>
+                            <div class="ref-inv-adv-bal-item">
+                                <span class="adv-bal-lbl">Payment Mode:</span>
+                                <span class="adv-bal-val" id="invModalPaymentMode">Cash</span>
+                            </div>
+                        </div>
+                    </div>
                     <div class="ref-inv-footer">
                         <div class="ref-inv-footer-seal">
                             <img src="assets/img/Hospital Seal.jpg" alt="Authorized Hospital Seal" class="ref-inv-hosp-seal" id="invModalSeal">

@@ -169,7 +169,12 @@ class _DoctorScreenState extends State<DoctorScreen> {
     final invId = entry.visit.invoiceId.trim();
     if (invId.isNotEmpty) {
       for (final inv in widget.storage.invoices) {
-        if (inv.id == invId) return inv;
+        if (inv.id == invId) {
+          return inv.copyWith(
+            advancePayment: inv.advancePayment > 0 ? inv.advancePayment : entry.visit.advancePayment,
+            balanceRemaining: inv.balanceRemaining > 0 ? inv.balanceRemaining : entry.visit.balanceRemaining,
+          );
+        }
       }
     }
     if (invId.isEmpty && entry.visit.amount <= 0) return null;
@@ -952,7 +957,7 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
   final _treatmentRateCtrl = TextEditingController(text: '0');
   final _xrayCtrl = TextEditingController(text: '0');
   final _pharmacyCtrl = TextEditingController(text: '0');
-  final _advanceCtrl = TextEditingController(text: '0');
+  final _advanceCtrl = TextEditingController();
 
   final List<String> _selectedTreatments = [];
   final List<_CustomChargeRowControllers> _customRows = [];
@@ -1014,7 +1019,7 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
     _pharmacyCtrl.text = pharm > 0 ? pharm.toStringAsFixed(0) : '0';
     _treatmentNosCtrl.text = trNos.toString();
     _treatmentRateCtrl.text = trRate > 0 ? trRate.toStringAsFixed(0) : '0';
-    _advanceCtrl.text = advance > 0 ? advance.toStringAsFixed(0) : '0';
+    _advanceCtrl.text = advance > 0 ? advance.toStringAsFixed(0) : '';
 
     final mode = (inv?.paymentMode.isNotEmpty == true ? inv!.paymentMode : v.paymentMode).trim();
     if (['Cash', 'UPI / Online', 'Card', 'Pending'].contains(mode)) {
@@ -1060,7 +1065,14 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
   double get _totalAmount =>
       _parseNum(_consultCtrl) + _treatmentCharge + _parseNum(_xrayCtrl) + _parseNum(_pharmacyCtrl) + _customTotal;
 
-  double get _balanceRemaining => max(0.0, _totalAmount - _parseNum(_advanceCtrl));
+  double get _balanceRemaining {
+    final advRaw = _advanceCtrl.text.trim();
+    final isPendingMode = _paymentMode.toLowerCase().contains('pending');
+    if (advRaw.isNotEmpty || isPendingMode) {
+      return max(0.0, _totalAmount - _parseNum(_advanceCtrl));
+    }
+    return 0.0;
+  }
 
   String get _effectiveDoctor =>
       _selectedDoctor == 'Other (Type Manually)' ? _otherDoctorCtrl.text.trim() : _selectedDoctor;
@@ -1615,7 +1627,10 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                       controller: _advanceCtrl,
                       keyboardType: TextInputType.number,
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: 'Advance Payment (₹)'),
+                      decoration: const InputDecoration(
+                        labelText: 'Advance Payment (₹)',
+                        hintText: '0',
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),

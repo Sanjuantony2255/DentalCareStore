@@ -101,7 +101,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openInvoiceModal(inv) {
-        currentOpenedInvoice = C.renderInvoiceModalContent(inv, document);
+        const resolved = C.resolveInvoicePaymentDetails(inv) || inv;
+        currentOpenedInvoice = C.renderInvoiceModalContent(resolved, document);
         if (invoiceModalOverlay) invoiceModalOverlay.classList.add('active');
     }
     function closeInvoiceModal() {

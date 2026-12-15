@@ -133,7 +133,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function openDirectInvoiceModal(inv, patient) {
-        const enriched = C.normalizeInvoiceRecord(inv, patient);
+        const enriched = C.resolveInvoicePaymentDetails(inv, patient) || C.normalizeInvoiceRecord(inv, patient);
         currentOpenedInvoice = C.renderInvoiceModalContent(enriched, document);
         if (invoiceModalOverlay) invoiceModalOverlay.classList.add('active');
     }
@@ -174,8 +174,9 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function openInvoiceSelectorModal(patient, invoices) {
+    function openInvoiceSelectorModal(patient, rawInvoices) {
         if (!invoiceSelectorModalOverlay || !invSelectorList) return;
+        const invoices = (rawInvoices || []).map(inv => C.resolveInvoicePaymentDetails(inv, patient) || C.normalizeInvoiceRecord(inv, patient)).filter(Boolean);
         if (invSelectorPatientTitle) invSelectorPatientTitle.textContent = `🧾 ${patient.fullName || 'Patient'} - Invoices`;
         if (invSelectorSubtitle) invSelectorSubtitle.textContent = `${invoices.length} invoices recorded`;
 
@@ -217,7 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
             b.addEventListener('click', () => {
                 const i = parseInt(b.getAttribute('data-idx'), 10);
                 if (invoices[i]) {
-                    C.downloadInvoice(C.normalizeInvoiceRecord(invoices[i], patient));
+                    C.downloadInvoice(C.resolveInvoicePaymentDetails(invoices[i], patient));
                     showToast('Invoice Downloaded', `Saved Invoice ${C.cleanBillNo(invoices[i].invoiceNo)}`, 'success');
                 }
             });
@@ -548,7 +549,8 @@ document.addEventListener('DOMContentLoaded', () => {
         modalDiseaseVal.textContent = patient.diseaseHistory || 'None reported';
 
         const totalBilled = C.parseNum(patient.totalBilled);
-        const invoices = Array.isArray(patient.invoices) ? patient.invoices : [];
+        const rawInvoices = Array.isArray(patient.invoices) ? patient.invoices : [];
+        const invoices = rawInvoices.map(inv => C.resolveInvoicePaymentDetails(inv, patient) || C.normalizeInvoiceRecord(inv, patient)).filter(Boolean);
         const latestInvNo = invoices.length > 0 ? invoices[0].invoiceNo : (patient.visits && patient.visits.length > 0 ? (patient.visits[0].invoiceNo || '') : '');
         const modalInvRedirectUrl = `search.html?phone=${encodeURIComponent(patient.phone || '')}&name=${encodeURIComponent(patient.fullName || '')}&op=${encodeURIComponent(patient.opNumber || '')}&invoice=${encodeURIComponent(latestInvNo)}&openInvoice=true`;
 
@@ -623,7 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
             b.addEventListener('click', () => {
                 const i = parseInt(b.getAttribute('data-inv-idx'), 10);
                 if (invoices[i]) {
-                    C.downloadInvoice(C.normalizeInvoiceRecord(invoices[i], patient));
+                    C.downloadInvoice(C.resolveInvoicePaymentDetails(invoices[i], patient));
                     showToast('Invoice Downloaded', `Saved Invoice ${C.cleanBillNo(invoices[i].invoiceNo)}`, 'success');
                 }
             });
@@ -654,6 +656,7 @@ document.addEventListener('DOMContentLoaded', () => {
                                     <strong>Doctor:</strong> ${C.escapeHtml(C.cleanDoctor(v.doctorConsulted) || 'Attending Doctor')}
                                 </div>
                                 ${(v.treatment || v.diseaseHistory) ? `<div style="font-size: 0.8rem; color: #0f766e; font-weight: 600; margin-top: 0.2rem;">${C.escapeHtml(v.treatment || v.diseaseHistory)}</div>` : ''}
+                                ${(C.parseNum(v.advancePayment) > 0 || C.parseNum(v.balanceRemaining) > 0) ? `<div style="font-size: 0.76rem; color: #b45309; font-weight: 700; margin-top: 0.2rem;">Adv: ₹${C.parseNum(v.advancePayment).toFixed(2)} • Bal: ₹${C.parseNum(v.balanceRemaining).toFixed(2)}</div>` : ''}
                                 <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 0.5rem; padding-top: 0.4rem; border-top: 1px dashed #e2e8f0;">
                                     <span style="font-size: 0.78rem; color: #64748b;">${v.invoiceNo ? `Inv: <strong>${C.escapeHtml(C.cleanBillNo(v.invoiceNo))}</strong>` : `Status: <strong>${C.escapeHtml(v.visitStatus || 'Pending')}</strong>`}</span>
                                     ${(v.invoiceNo && v.invoiceNo.trim()) || C.parseNum(v.totalAmount) > 0 ? `
@@ -693,7 +696,12 @@ document.addEventListener('DOMContentLoaded', () => {
                             Math.abs(C.parseNum(inv.totalAmount) - vTot) < 1.0
                         );
                     }
-                    openDirectInvoiceModal(matchInv || v, patient);
+                    openDirectInvoiceModal({
+                        ...v,
+                        ...(matchInv || {}),
+                        advancePayment: C.parseNum(matchInv && matchInv.advancePayment) || C.parseNum(v.advancePayment),
+                        balanceRemaining: C.parseNum(matchInv && matchInv.balanceRemaining) || C.parseNum(v.balanceRemaining)
+                    }, patient);
                 });
             });
         }

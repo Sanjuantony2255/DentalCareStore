@@ -474,7 +474,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const item = filtered[idx];
                 if (!item) return;
                 activeEntry = item;
-                const inv = C.normalizeInvoiceRecord(item.visit, item.patient);
+                const inv = C.resolveInvoicePaymentDetails(item.visit, item.patient) || C.normalizeInvoiceRecord(item.visit, item.patient);
                 openInvoiceModal(inv);
             });
         });

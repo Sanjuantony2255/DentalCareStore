@@ -79,6 +79,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const createInvPaymentMode = document.getElementById('createInvPaymentMode');
     const createInvPaymentModeCustomGroup = document.getElementById('createInvPaymentModeCustomGroup');
     const createInvPaymentModeCustom = document.getElementById('createInvPaymentModeCustom');
+    const createInvAdvancePayment = document.getElementById('createInvAdvancePayment');
+    const createInvBalanceRemaining = document.getElementById('createInvBalanceRemaining');
     const createInvDisplayTotal = document.getElementById('createInvDisplayTotal');
     const submitCreateInvBtn = document.getElementById('submitCreateInvBtn');
     const createInvLoader = document.getElementById('createInvLoader');
@@ -173,6 +175,10 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <span class="lbl">Total:</span>
                                 <span class="val">₹${C.parseNum(inv.totalAmount).toFixed(2)}</span>
                             </div>
+                            ${(C.parseNum(inv.advancePayment) > 0 || C.parseNum(inv.balanceRemaining) > 0) ? `
+                            <div style="font-size:0.75rem; color:#b45309; font-weight:700; margin-top:4px;">
+                                Adv: ₹${C.parseNum(inv.advancePayment).toFixed(2)} • Bal: ₹${C.parseNum(inv.balanceRemaining).toFixed(2)}
+                            </div>` : ''}
                         </div>
                         <div class="inv-card-actions">
                             <button type="button" class="mini-btn btn-browse-show-inv" data-inv-idx="${idx}">
@@ -579,6 +585,8 @@ document.addEventListener('DOMContentLoaded', () => {
                             xrayCharge: norm.xrayCharge > 0 ? norm.xrayCharge : old.xrayCharge,
                             pharmacyCharge: norm.pharmacyCharge > 0 ? norm.pharmacyCharge : old.pharmacyCharge,
                             customCharges: (norm.customCharges && norm.customCharges.length) ? norm.customCharges : old.customCharges,
+                            advancePayment: norm.advancePayment > 0 ? norm.advancePayment : old.advancePayment,
+                            balanceRemaining: norm.balanceRemaining > 0 ? norm.balanceRemaining : old.balanceRemaining,
                             treatment: (norm.treatment && norm.treatment !== 'Dental Treatment & Procedure') ? norm.treatment : old.treatment,
                             opNumber: norm.opNumber || old.opNumber,
                             address: norm.address || old.address,
@@ -586,7 +594,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         }));
                     }
                 });
-                snapCopy.invoices = Array.from(invMap.values());
+                snapCopy.invoices = Array.from(invMap.values()).map(i => C.resolveInvoicePaymentDetails(i) || i);
                 snapCopy.patients = patBucket;
             }
 
@@ -869,6 +877,10 @@ document.addEventListener('DOMContentLoaded', () => {
                         <span class="billing-item-badge">Pharmacy: ₹${pharmacy.toFixed(2)}</span>
                         ${customSum > 0 ? `<span class="billing-item-badge">Extra: ₹${customSum.toFixed(2)}</span>` : ''}
                         <span class="billing-total-badge">Total: ₹${total.toFixed(2)}</span>
+                        ${(C.parseNum(visit.advancePayment) > 0 || C.parseNum(visit.balanceRemaining) > 0) ? `
+                            <span class="billing-item-badge" style="background:#fef3c7; color:#b45309; font-weight:700;">Advance: ₹${C.parseNum(visit.advancePayment).toFixed(2)}</span>
+                            <span class="billing-item-badge" style="background:#fee2e2; color:#b91c1c; font-weight:700;">Balance: ₹${C.parseNum(visit.balanceRemaining).toFixed(2)}</span>
+                        ` : ''}
                     </div>
                     <div class="invoice-btn-group">
                         <button type="button" class="mini-btn btn-invoice-view" data-visit-index="${index}" style="background: #0d9488; color: white;">
@@ -941,7 +953,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const seenKeys = new Set();
 
         const pushInv = (inv) => {
-            const norm = C.normalizeInvoiceRecord(inv, currentPatientProfile);
+            const norm = C.resolveInvoicePaymentDetails(inv, currentPatientProfile) || C.normalizeInvoiceRecord(inv, currentPatientProfile);
             if (!norm) return;
             const k = C.cleanInvKey(norm.invoiceNo);
             if (!k || !seenKeys.has(k)) {
@@ -1042,9 +1054,11 @@ document.addEventListener('DOMContentLoaded', () => {
             ? (cachedInvoicesList.find(i => C.cleanInvKey(i.invoiceNo) === vKey) || localCached.find(i => C.cleanInvKey(i.invoiceNo) === vKey))
             : null;
 
-        const merged = C.normalizeInvoiceRecord({
+        const merged = C.resolveInvoicePaymentDetails({
             ...visit,
             ...(richInv || {}),
+            advancePayment: C.parseNum(richInv && richInv.advancePayment) || C.parseNum(visit.advancePayment),
+            balanceRemaining: C.parseNum(richInv && richInv.balanceRemaining) || C.parseNum(visit.balanceRemaining),
             invoiceNo: visit.invoiceNo || (richInv && richInv.invoiceNo) || ('INV-' + C.localDateYmd().replace(/-/g, '') + '-' + Math.floor(1000 + Math.random() * 9000))
         }, patientProfile);
 
@@ -1063,7 +1077,7 @@ document.addEventListener('DOMContentLoaded', () => {
                (isCurrentProfile && currentPatientVisits.length === 1 ? currentPatientVisits[0] : null))
             : null;
 
-        const merged = C.normalizeInvoiceRecord({
+        const merged = C.resolveInvoicePaymentDetails({
             ...(matchedVisit || {}),
             ...(richInv || {}),
             ...inv,
@@ -1209,6 +1223,10 @@ document.addEventListener('DOMContentLoaded', () => {
             customs.forEach(c => addCreateInvCustomChargeRow(c.title, c.amount));
         }
 
+        if (createInvAdvancePayment) {
+            createInvAdvancePayment.value = C.parseNum(src.advancePayment) > 0 ? C.parseNum(src.advancePayment) : '';
+        }
+
         calculateCreateInvTotal();
         if (createInvoiceModalOverlay) createInvoiceModalOverlay.classList.add('active');
     }
@@ -1233,9 +1251,20 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         const tot = C.roundMoney(t + c + x + p + customs);
         if (createInvDisplayTotal) createInvDisplayTotal.textContent = tot.toFixed(2);
+
+        const advRaw = createInvAdvancePayment ? createInvAdvancePayment.value.trim() : '';
+        const isPendingMode = Boolean(createInvPaymentMode && String(createInvPaymentMode.value).toLowerCase().includes('pending'));
+        let advAmt = 0;
+        let balAmt = 0;
+        if (advRaw !== '' || isPendingMode) {
+            advAmt = C.roundMoney(Math.max(0, parseFloat(advRaw) || 0));
+            balAmt = C.roundMoney(Math.max(0, tot - advAmt));
+        }
+        if (createInvBalanceRemaining) createInvBalanceRemaining.value = balAmt.toFixed(2);
+        return { tot, advAmt, balAmt };
     }
 
-    [createInvTreatmentCharge, createInvConsultation, createInvXray, createInvPharmacy].forEach(el => {
+    [createInvTreatmentCharge, createInvConsultation, createInvXray, createInvPharmacy, createInvAdvancePayment].forEach(el => {
         if (el) el.addEventListener('input', calculateCreateInvTotal);
     });
     if (createInvPaymentMode && createInvPaymentModeCustomGroup) {
@@ -1243,6 +1272,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const isManual = createInvPaymentMode.value === 'Other';
             createInvPaymentModeCustomGroup.style.display = isManual ? 'flex' : 'none';
             if (isManual && createInvPaymentModeCustom) createInvPaymentModeCustom.focus();
+            calculateCreateInvTotal();
         });
     }
 
@@ -1260,7 +1290,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const pharmacy = parseFloat(createInvPharmacy?.value || 0) || 0;
         const customCharges = getCreateInvCustomChargesData();
         const customSum = customCharges.reduce((s, c) => s + (parseFloat(c.amount) || 0), 0);
-        const total = treatmentCharge + consultation + xray + pharmacy + customSum;
+        const { tot: calcTot, advAmt, balAmt } = calculateCreateInvTotal();
+        const total = calcTot || (treatmentCharge + consultation + xray + pharmacy + customSum);
         const paymentMode = (createInvPaymentMode?.value === 'Other'
             ? (createInvPaymentModeCustom?.value || '').trim()
             : createInvPaymentMode?.value) || 'Cash';
@@ -1291,8 +1322,8 @@ document.addEventListener('DOMContentLoaded', () => {
             xrayCharge: xray,
             pharmacyCharge: pharmacy,
             totalAmount: total,
-            advancePayment: C.parseNum(effectiveVisit.advancePayment),
-            balanceRemaining: C.parseNum(effectiveVisit.balanceRemaining),
+            advancePayment: advAmt,
+            balanceRemaining: balAmt,
             paymentMode,
             date: invDate,
             timestamp: `${invDate} ${new Date().toTimeString().slice(0, 8)}`
@@ -1318,6 +1349,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 xrayCharge: xray,
                 pharmacyCharge: pharmacy,
                 totalAmount: total,
+                advancePayment: advAmt,
+                balanceRemaining: balAmt,
                 paymentMode,
                 doctorConsulted,
                 invoiceNo: savedInv.invoiceNo,

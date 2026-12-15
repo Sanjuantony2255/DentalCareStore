@@ -816,7 +816,7 @@ class ApiService {
                   final vXray = (v['xrayCharge'] as num?)?.toDouble() ?? double.tryParse(v['xrayCharge']?.toString() ?? '') ?? 0.0;
                   final vPharm = (v['pharmacyCharge'] as num?)?.toDouble() ?? double.tryParse(v['pharmacyCharge']?.toString() ?? '') ?? 0.0;
                   final vAdvance = (v['advancePayment'] as num?)?.toDouble() ?? double.tryParse((v['advancePayment'] ?? v['advancePaid'] ?? v['advance'])?.toString() ?? '') ?? 0.0;
-                  final vBalance = (v['balanceRemaining'] as num?)?.toDouble() ?? double.tryParse((v['balanceRemaining'] ?? v['balanceDue'] ?? v['balance'])?.toString() ?? '') ?? 0.0;
+                  final rawVBalance = v['balanceRemaining'] ?? v['balanceDue'] ?? v['balance'];
                   final vPayMode = v['paymentMode']?.toString() ?? 'Cash';
 
                   List<CustomChargeItem> vCustoms = [];
@@ -843,6 +843,9 @@ class ApiService {
                     vTreatCharge = vTot - otherSum;
                   }
                   final effectiveVTot = vTot > 0 ? vTot : (vConsult + vXray + vPharm + vTreatCharge + customSum);
+                  final double vBalance = (rawVBalance != null && rawVBalance.toString().trim().isNotEmpty)
+                      ? ((rawVBalance is num) ? rawVBalance.toDouble() : (double.tryParse(rawVBalance.toString()) ?? 0.0))
+                      : (vAdvance > 0 ? (effectiveVTot - vAdvance).clamp(0.0, double.infinity) : 0.0);
                   final vTreatNos = (v['treatmentNos'] as num?)?.toInt() ?? int.tryParse(v['treatmentNos']?.toString() ?? '') ?? 1;
                   final vTreatRate = (v['treatmentRate'] as num?)?.toDouble() ?? double.tryParse(v['treatmentRate']?.toString() ?? '') ?? (vTreatNos > 0 ? (vTreatCharge / vTreatNos) : vTreatCharge);
 
@@ -1108,7 +1111,10 @@ class ApiService {
                   : ((totalAmt <= 0 && (!hasValidCsvInv || treatVal.trim().isEmpty)) ? 'Pending' : 'Completed');
               final invNo = rawInv.isNotEmpty ? rawInv : (visitStatus == 'Pending' ? '' : 'INV-SHEET');
               final advAmt = colAdvance >= 0 ? (double.tryParse(_safeCell(r, colAdvance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
-              final balAmt = colBalance >= 0 ? (double.tryParse(_safeCell(r, colBalance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
+              final rawBalCell = colBalance >= 0 ? _safeCell(r, colBalance).replaceAll(RegExp(r'[^0-9.]'), '') : '';
+              final balAmt = rawBalCell.isNotEmpty
+                  ? (double.tryParse(rawBalCell) ?? 0.0)
+                  : (advAmt > 0 ? (totalAmt - advAmt).clamp(0.0, double.infinity) : 0.0);
               final chiefComp = colChief >= 0 ? _safeCell(r, colChief) : '';
               final payMode = colPayMode >= 0 && _safeCell(r, colPayMode).isNotEmpty ? _safeCell(r, colPayMode) : 'Cash';
 
@@ -1491,10 +1497,13 @@ class ApiService {
 
             final rawTot = double.tryParse(rawTotal.replaceAll(RegExp(r'[^0-9.]'), ''));
             final advAmt = double.tryParse(rawAdvance.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0;
-            final balAmt = double.tryParse(rawBalance.replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0;
             final customSum = customs.fold<double>(0.0, (s, c) => s + c.amount);
             final total = (rawTot != null && rawTot > 0) ? rawTot : (consult + xray + pharm + tCharge + customSum);
             if (total <= 0) continue;
+            final cleanBalStr = rawBalance.replaceAll(RegExp(r'[^0-9.]'), '');
+            final balAmt = cleanBalStr.isNotEmpty
+                ? (double.tryParse(cleanBalStr) ?? 0.0)
+                : (advAmt > 0 ? (total - advAmt).clamp(0.0, double.infinity) : 0.0);
             final payMode = rawPayMode.isNotEmpty ? rawPayMode : 'Cash';
 
             final knownCharges = consult + xray + pharm + customSum;

@@ -2212,6 +2212,77 @@ body {
     color: #0f172a;
 }
 
+.ref-inv-adv-bal-section {
+    border: 1.5px solid #0f172a;
+    border-radius: 4px;
+    background: #f8fafc;
+    margin-top: -0.5rem;
+    margin-bottom: 1.2rem;
+    overflow: hidden;
+}
+
+.ref-inv-adv-bal-title {
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #0f172a;
+    background: #e2e8f0;
+    padding: 5px 10px;
+    border-bottom: 1px solid #0f172a;
+}
+
+.ref-inv-adv-bal-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.ref-inv-adv-bal-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-right: 1px solid #cbd5e1;
+    font-size: 0.88rem;
+    background: #ffffff;
+}
+
+.ref-inv-adv-bal-item:last-child {
+    border-right: none;
+}
+
+.ref-inv-adv-bal-item .adv-bal-lbl {
+    font-weight: 700;
+    color: #334155;
+}
+
+.ref-inv-adv-bal-item .adv-bal-val {
+    font-weight: 900;
+    color: #0f172a;
+}
+
+.invoice-paper.bw-mode .ref-inv-adv-bal-section {
+    background: #ffffff;
+    border-color: #000000;
+}
+
+.invoice-paper.bw-mode .ref-inv-adv-bal-title {
+    background: #ffffff;
+    color: #000000;
+    border-bottom-color: #000000;
+}
+
+.invoice-paper.bw-mode .ref-inv-adv-bal-item {
+    background: #ffffff;
+    border-right-color: #000000;
+}
+
+.invoice-paper.bw-mode .ref-inv-adv-bal-item .adv-bal-lbl,
+.invoice-paper.bw-mode .ref-inv-adv-bal-item .adv-bal-val {
+    color: #000000;
+}
+
 .ref-inv-footer {
     display: flex;
     justify-content: space-between;
@@ -6100,6 +6171,19 @@ html, body {
 
     .ref-inv-table tbody tr.spacer-row td {
         height: 80px;
+    }
+
+    .ref-inv-adv-bal-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .ref-inv-adv-bal-item {
+        border-right: none;
+        border-bottom: 1px solid #cbd5e1;
+    }
+
+    .ref-inv-adv-bal-item:last-child {
+        border-bottom: none;
     }
 
     .ref-inv-footer {

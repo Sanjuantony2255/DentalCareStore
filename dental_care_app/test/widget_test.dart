@@ -11,6 +11,8 @@ import 'package:dental_care_app/widgets/invoice_receipt_dialog.dart';
 import 'package:dental_care_app/screens/registration_screen.dart';
 import 'package:dental_care_app/screens/doctor_screen.dart';
 import 'package:dental_care_app/screens/patients_screen.dart';
+import 'package:dental_care_app/screens/search_records_screen.dart';
+import 'package:dental_care_app/screens/accounts_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1764,6 +1766,201 @@ void main() {
         expect(storage.appointments.first.patientName, 'Future Revisit');
         expect(storage.appointments.first.date, nextWeekStr);
       });
+    });
+
+    testWidgets('DoctorScreen generates invoice with advance amount and PatientsScreen/SearchRecordsScreen/AccountsScreen show Advance & Balance Details section', (WidgetTester tester) async {
+      final storage = StorageService();
+      await tester.runAsync(() async {
+        await storage.clearAllDataLocally();
+        await storage.setUserRole('admin');
+        await storage.savePatient(Patient(
+          id: 'PAT-ADV-TEST',
+          opNumber: 'OP-777',
+          name: 'Priya Nair',
+          phone: '9847112233',
+          age: 29,
+          gender: 'Female',
+          doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+          registrationDate: '2026-12-15',
+          totalVisits: 1,
+          visits: [
+            VisitRecord(
+              visitId: 'VIS-ADV-1',
+              date: '2026-12-15',
+              appointmentDate: '2026-12-15',
+              doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+              notes: 'RCT',
+              chiefComplaint: 'Molar pain',
+              invoiceId: '',
+              status: 'Pending',
+              amount: 0,
+            ),
+          ],
+        ));
+      });
+
+      // 1. Generate invoice with Advance Payment in DoctorScreen
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(body: DoctorScreen(storage: storage)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('View').first);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.widgetWithText(TextFormField, '🩺 Consultation Charge (₹)'), '300');
+      await tester.enterText(find.widgetWithText(TextFormField, '🦷 Treatment Rate (₹)'), '1700');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Advance Payment (₹)'), '800');
+      await tester.pump();
+
+      expect(find.text('₹2000.00'), findsOneWidget);
+      expect(find.text('₹1200.00'), findsOneWidget);
+
+      final genBtn = find.text('Generate Invoice');
+      await tester.ensureVisible(genBtn);
+      await tester.runAsync(() async {
+        await tester.tap(genBtn);
+        await Future.delayed(const Duration(milliseconds: 250));
+      });
+      await tester.pumpAndSettle();
+
+      Future<void> closeInvoiceDialog() async {
+        final closeBtn = find.descendant(
+          of: find.byType(InvoiceReceiptDialog),
+          matching: find.text('Close'),
+        );
+        await tester.ensureVisible(closeBtn);
+        await tester.tap(closeBtn);
+        await tester.pumpAndSettle();
+      }
+
+      // Verify InvoiceReceiptDialog immediately shows Advance & Balance Details section
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      expect(find.text('Advance Paid Rs:'), findsOneWidget);
+      expect(find.text('800.00'), findsOneWidget);
+      expect(find.text('Balance Remaining Rs:'), findsOneWidget);
+      expect(find.text('1200.00'), findsOneWidget);
+
+      await closeInvoiceDialog();
+
+      // Simulate stale cloud invoice missing advance/balance while visit & override have it
+      final generatedInv = storage.invoices.first;
+      expect(generatedInv.advancePayment, 800.0);
+      expect(generatedInv.balanceRemaining, 1200.0);
+
+      // 2. View in PatientsScreen -> tap Show Invoice -> Advance & Balance Details must appear
+      await tester.pumpWidget(MaterialApp(
+        home: PatientsScreen(storage: storage),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Show Invoice').first);
+      await tester.tap(find.text('Show Invoice').first);
+      await tester.pumpAndSettle();
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      expect(find.text('800.00'), findsOneWidget);
+      expect(find.text('1200.00'), findsOneWidget);
+
+      await closeInvoiceDialog();
+
+      // Also test multi-invoice selector + View Record modal in PatientsScreen
+      await tester.runAsync(() async {
+        await storage.saveInvoice(Invoice(
+          id: 'INV-20261214-9001',
+          patientName: 'Priya Nair',
+          phone: '9847112233',
+          opNumber: 'OP-777',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: '2026-12-14',
+          treatment: 'SCALING',
+          treatmentCharge: 1000.0,
+          totalAmount: 1000.0,
+          advancePayment: 400.0,
+          balanceRemaining: 600.0,
+          paymentMode: 'Cash',
+        ));
+      });
+      await tester.pumpWidget(MaterialApp(
+        home: PatientsScreen(storage: storage),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Show Invoices (2)'), findsOneWidget);
+      await tester.ensureVisible(find.text('Show Invoices (2)'));
+      await tester.tap(find.text('Show Invoices (2)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Advance:'), findsWidgets);
+      final patSheetShowInv = find.descendant(
+        of: find.byType(DraggableScrollableSheet),
+        matching: find.text('Show Invoice'),
+      ).first;
+      await tester.ensureVisible(patSheetShowInv);
+      await tester.tap(patSheetShowInv);
+      await tester.pumpAndSettle();
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      expect(find.text('800.00'), findsOneWidget);
+      expect(find.text('1200.00'), findsOneWidget);
+      await closeInvoiceDialog();
+
+      // 3. View in SearchRecordsScreen -> Search by OP -> Show Invoices & Official Invoices -> Advance & Balance Details appears
+      await tester.pumpWidget(MaterialApp(
+        home: SearchRecordsScreen(storage: storage),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField).first, 'OP-777');
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Show Invoices (2)'));
+      await tester.tap(find.text('Show Invoices (2)'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Advance:'), findsWidgets);
+      final searchSheetShowInv = find.descendant(
+        of: find.byType(DraggableScrollableSheet),
+        matching: find.text('Show Invoice'),
+      ).first;
+      await tester.ensureVisible(searchSheetShowInv);
+      await tester.tap(searchSheetShowInv);
+      await tester.pumpAndSettle();
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      expect(find.text('800.00'), findsOneWidget);
+      expect(find.text('1200.00'), findsOneWidget);
+      await closeInvoiceDialog();
+
+      // 4. View in AccountsScreen -> Ledger shows Advance & Balance -> Show Invoice shows Advance & Balance Details
+      await tester.pumpWidget(MaterialApp(
+        home: AccountsScreen(storage: storage),
+      ));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Show Invoice').first);
+      expect(find.textContaining('Advance:'), findsWidgets);
+      await tester.tap(find.text('Show Invoice').first);
+      await tester.pumpAndSettle();
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      await closeInvoiceDialog();
+    });
+
+    test('InvoiceReceiptDialog renders Advance & Balance Details section for zero and non-zero advance in HTML & PDF', () async {
+      final zeroAdv = Invoice(
+        id: 'INV-ZERO-1',
+        patientName: 'Test Zero',
+        phone: '9847000001',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-12-15',
+        consultationCharge: 300.0,
+        totalAmount: 300.0,
+        advancePayment: 0.0,
+        balanceRemaining: 0.0,
+        paymentMode: 'Cash',
+      );
+      final htmlZero = InvoiceReceiptDialog.generatePrintableHtml(zeroAdv);
+      expect(htmlZero.contains('Advance &amp; Balance Details'), true);
+      expect(htmlZero.contains('Advance Paid Rs:'), true);
+      expect(htmlZero.contains('Balance Remaining Rs:'), true);
+      expect(htmlZero.contains('0.00'), true);
+      final pdfZero = await InvoiceReceiptDialog.generateInvoicePdfBytes(zeroAdv);
+      expect(pdfZero.isNotEmpty, true);
     });
   });
 }

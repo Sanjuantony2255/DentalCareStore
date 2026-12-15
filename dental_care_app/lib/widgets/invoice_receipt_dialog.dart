@@ -250,10 +250,17 @@ class InvoiceReceiptDialog extends StatelessWidget {
         .meta-val { font-weight: 500; }
         .meta-right { font-weight: 700; font-size: 13.5px; }
         
-        table.inv-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 30px; }
+        table.inv-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 12px; }
         table.inv-table th { border: 1px solid #000; padding: 6px 8px; font-size: 13px; font-weight: 700; background: #fff; color: #000; }
-        table.inv-table tr.spacer-row td { height: 160px; border-left: 1px solid #000; border-right: 1px solid #000; }
+        table.inv-table tr.spacer-row td { height: 140px; border-left: 1px solid #000; border-right: 1px solid #000; }
         table.inv-table tr.total-row td { border-top: 1px solid #000; border-bottom: 1px solid #000; border-left: 1px solid #000; border-right: 1px solid #000; padding: 7px 10px; font-weight: 700; font-size: 13.5px; }
+        .adv-bal-section { border: 1px solid #000; margin-bottom: 24px; }
+        .adv-bal-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 5px 10px; border-bottom: 1px solid #000; background: #f8fafc; }
+        .adv-bal-grid { display: flex; justify-content: space-between; }
+        .adv-bal-item { flex: 1; display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-right: 1px solid #000; font-size: 12.5px; }
+        .adv-bal-item:last-child { border-right: none; }
+        .adv-bal-lbl { font-weight: 700; }
+        .adv-bal-val { font-weight: 800; }
         
         .inv-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 25px; padding: 0 10px; }
         .hosp-seal-col { width: 140px; text-align: left; }
@@ -331,17 +338,26 @@ class InvoiceReceiptDialog extends StatelessWidget {
                     <td colspan="4" style="text-align: right; border-right: 1px solid #000;">Net Amount Rs:</td>
                     <td style="text-align: right;">${inv.totalAmount.toStringAsFixed(2)}</td>
                 </tr>
-                ${(inv.advancePayment > 0 || inv.balanceRemaining > 0) ? '''
-                <tr class="total-row">
-                    <td colspan="4" style="text-align: right; border-right: 1px solid #000;">Advance Paid Rs:</td>
-                    <td style="text-align: right;">${inv.advancePayment.toStringAsFixed(2)}</td>
-                </tr>
-                <tr class="total-row">
-                    <td colspan="4" style="text-align: right; border-right: 1px solid #000;">Balance Remaining Rs:</td>
-                    <td style="text-align: right;">${inv.balanceRemaining.toStringAsFixed(2)}</td>
-                </tr>''' : ''}
             </tbody>
         </table>
+
+        <div class="adv-bal-section">
+            <div class="adv-bal-title">Advance &amp; Balance Details</div>
+            <div class="adv-bal-grid">
+                <div class="adv-bal-item">
+                    <span class="adv-bal-lbl">Advance Paid Rs:</span>
+                    <span class="adv-bal-val">${inv.advancePayment.toStringAsFixed(2)}</span>
+                </div>
+                <div class="adv-bal-item">
+                    <span class="adv-bal-lbl">Balance Remaining Rs:</span>
+                    <span class="adv-bal-val">${inv.balanceRemaining.toStringAsFixed(2)}</span>
+                </div>
+                <div class="adv-bal-item">
+                    <span class="adv-bal-lbl">Payment Mode:</span>
+                    <span class="adv-bal-val">${inv.paymentMode}</span>
+                </div>
+            </div>
+        </div>
 
         <div class="inv-footer">
             <div class="hosp-seal-col">
@@ -581,11 +597,11 @@ class InvoiceReceiptDialog extends StatelessWidget {
                   // Spacer row to match real paper receipt height
                   pw.TableRow(
                     children: [
-                      pw.Container(height: 150),
-                      pw.Container(height: 150),
-                      pw.Container(height: 150),
-                      pw.Container(height: 150),
-                      pw.Container(height: 150),
+                      pw.Container(height: 120),
+                      pw.Container(height: 120),
+                      pw.Container(height: 120),
+                      pw.Container(height: 120),
+                      pw.Container(height: 120),
                     ],
                   ),
                 ],
@@ -621,74 +637,75 @@ class InvoiceReceiptDialog extends StatelessWidget {
                   ],
                 ),
               ),
-              if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
-                pw.Container(
-                  decoration: const pw.BoxDecoration(
-                    border: pw.Border(
-                      left: pw.BorderSide(color: PdfColors.black, width: 1),
-                      right: pw.BorderSide(color: PdfColors.black, width: 1),
-                      bottom: pw.BorderSide(color: PdfColors.black, width: 1),
+              pw.SizedBox(height: 8),
+              // Advance & Balance Details Section
+              pw.Container(
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.black, width: 1),
+                ),
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                  children: [
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+                      decoration: const pw.BoxDecoration(
+                        color: PdfColors.grey200,
+                        border: pw.Border(bottom: pw.BorderSide(color: PdfColors.black, width: 1)),
+                      ),
+                      child: pw.Text(
+                        'ADVANCE & BALANCE DETAILS',
+                        style: const pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
+                      ),
                     ),
-                  ),
-                  child: pw.Row(
-                    children: [
-                      pw.Expanded(
-                        child: pw.Padding(
-                          padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 10),
-                          child: pw.Align(
-                            alignment: pw.Alignment.centerRight,
-                            child: pw.Text('Advance Paid Rs:', style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                    pw.Row(
+                      children: [
+                        pw.Expanded(
+                          child: pw.Container(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+                            decoration: const pw.BoxDecoration(
+                              border: pw.Border(right: pw.BorderSide(color: PdfColors.black, width: 1)),
+                            ),
+                            child: pw.Row(
+                              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                              children: [
+                                pw.Text('Advance Paid Rs:', style: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                                pw.Text(inv.advancePayment.toStringAsFixed(2), style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      pw.Container(
-                        width: 76,
-                        padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
-                        decoration: const pw.BoxDecoration(
-                          border: pw.Border(left: pw.BorderSide(color: PdfColors.black, width: 1)),
-                        ),
-                        child: pw.Align(
-                          alignment: pw.Alignment.centerRight,
-                          child: pw.Text(inv.advancePayment.toStringAsFixed(2), style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                pw.Container(
-                  decoration: const pw.BoxDecoration(
-                    border: pw.Border(
-                      left: pw.BorderSide(color: PdfColors.black, width: 1),
-                      right: pw.BorderSide(color: PdfColors.black, width: 1),
-                      bottom: pw.BorderSide(color: PdfColors.black, width: 1),
-                    ),
-                  ),
-                  child: pw.Row(
-                    children: [
-                      pw.Expanded(
-                        child: pw.Padding(
-                          padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 10),
-                          child: pw.Align(
-                            alignment: pw.Alignment.centerRight,
-                            child: pw.Text('Balance Remaining Rs:', style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                        pw.Expanded(
+                          child: pw.Container(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+                            decoration: const pw.BoxDecoration(
+                              border: pw.Border(right: pw.BorderSide(color: PdfColors.black, width: 1)),
+                            ),
+                            child: pw.Row(
+                              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                              children: [
+                                pw.Text('Balance Remaining Rs:', style: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                                pw.Text(inv.balanceRemaining.toStringAsFixed(2), style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                      pw.Container(
-                        width: 76,
-                        padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 6),
-                        decoration: const pw.BoxDecoration(
-                          border: pw.Border(left: pw.BorderSide(color: PdfColors.black, width: 1)),
+                        pw.Expanded(
+                          child: pw.Container(
+                            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+                            child: pw.Row(
+                              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                              children: [
+                                pw.Text('Payment Mode:', style: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                                pw.Text(inv.paymentMode, style: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                              ],
+                            ),
+                          ),
                         ),
-                        child: pw.Align(
-                          alignment: pw.Alignment.centerRight,
-                          child: pw.Text(inv.balanceRemaining.toStringAsFixed(2), style: const pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
-                        ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
+              ),
 
               pw.SizedBox(height: 35),
 
@@ -862,7 +879,9 @@ ${inv.phone.isNotEmpty ? '*Phone:* ${inv.phone}\n' : ''}${inv.doctorConsulted.is
 ${breakdownList.join('\n')}
 ────────────────────────
 *Net Amount Rs:* ${inv.totalAmount.toStringAsFixed(2)}
-${(inv.advancePayment > 0 || inv.balanceRemaining > 0) ? '*Advance Paid Rs:* ${inv.advancePayment.toStringAsFixed(2)}\n*Balance Remaining Rs:* ${inv.balanceRemaining.toStringAsFixed(2)}\n' : ''}*Payment Mode:* ${inv.paymentMode}
+*Advance Paid Rs:* ${inv.advancePayment.toStringAsFixed(2)}
+*Balance Remaining Rs:* ${inv.balanceRemaining.toStringAsFixed(2)}
+*Payment Mode:* ${inv.paymentMode}
 ━━━━━━━━━━━━━━━━━━━━━━━━
 * Valid for all official and claim purposes.
 ''';
@@ -1097,58 +1116,109 @@ ${(inv.advancePayment > 0 || inv.balanceRemaining > 0) ? '*Advance Paid Rs:* ${i
                         ],
                       ),
                     ),
-                    if (invoice.advancePayment > 0 || invoice.balanceRemaining > 0) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Colors.black, width: 1)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'Advance Paid Rs:',
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
-                            ),
-                            Text(
-                              invoice.advancePayment.toStringAsFixed(2),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                        decoration: const BoxDecoration(
-                          border: Border(top: BorderSide(color: Colors.black, width: 1)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'Balance Remaining Rs:',
-                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
-                            ),
-                            Text(
-                              invoice.balanceRemaining.toStringAsFixed(2),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.black,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                 ),
               ),
-              const SizedBox(height: 25),
+              const SizedBox(height: 10),
+
+              // 3b. Dedicated Advance & Balance Details Section
+              Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.black, width: 1),
+                  color: const Color(0xFFF8FAFC),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE2E8F0),
+                        border: Border(bottom: BorderSide(color: Colors.black, width: 1)),
+                      ),
+                      child: const Text(
+                        'ADVANCE & BALANCE DETAILS',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.4,
+                          color: Colors.black,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      color: Colors.white,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Advance Paid Rs:',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                          ),
+                          Text(
+                            invoice.advancePayment.toStringAsFixed(2),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(top: BorderSide(color: Color(0xFFCBD5E1), width: 1)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Balance Remaining Rs:',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                          ),
+                          Text(
+                            invoice.balanceRemaining.toStringAsFixed(2),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: invoice.balanceRemaining > 0 ? const Color(0xFFB45309) : Colors.black,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(top: BorderSide(color: Color(0xFFCBD5E1), width: 1)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Payment Mode:',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Colors.black),
+                          ),
+                          Text(
+                            invoice.paymentMode,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.black,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
 
               // 4. Footer: Hospital Seal, Text & Doctor Sign / Dr Seal
               Row(

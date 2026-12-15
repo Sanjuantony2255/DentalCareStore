@@ -421,6 +421,13 @@ class _AccountsScreenState extends State<AccountsScreen> {
                                           style: const TextStyle(fontSize: 10, color: Color(0xFF64748B)),
                                         ),
                                       ],
+                                      if (inv.advancePayment > 0 || inv.balanceRemaining > 0) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          'Advance: ${currency.format(inv.advancePayment)} • Balance: ${currency.format(inv.balanceRemaining)}',
+                                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Color(0xFFB45309)),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),

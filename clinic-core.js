@@ -18,7 +18,8 @@
         pendingSync: 'dental_pending_sync',
         visitStatusOverrides: 'dental_visit_status_overrides',
         pendingIntakes: 'dental_pending_intake_visits',
-        appointmentDateOverrides: 'dental_appointment_date_overrides'
+        appointmentDateOverrides: 'dental_appointment_date_overrides',
+        paymentDetailsOverrides: 'dental_payment_details_overrides'
     };
 
     const CLINIC_TREATMENTS = [
@@ -481,6 +482,7 @@
             invList.unshift(norm);
         }
         writeJsonStorage(STORAGE_KEYS.invoices, invList.slice(0, 300));
+        savePaymentDetailsOverride(norm);
 
         // Also update matching patient's invoices & visits
         const patients = readJsonStorage(STORAGE_KEYS.patients, []);
@@ -934,8 +936,16 @@
                     pharmacyCharge: pCharge,
                     customCharges: customs,
                     totalAmount: totalAmt,
-                    advancePayment: colAdvance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colAdvance)))) : 0,
-                    balanceRemaining: colBalance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colBalance)))) : 0,
+                    advancePayment: (() => {
+                        const a = colAdvance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colAdvance)))) : 0;
+                        return a;
+                    })(),
+                    balanceRemaining: (() => {
+                        const a = colAdvance >= 0 ? roundMoney(Math.max(0, parseNum(safeCell(r, colAdvance)))) : 0;
+                        const rawB = colBalance >= 0 ? safeCell(r, colBalance) : '';
+                        if (rawB !== '') return roundMoney(Math.max(0, parseNum(rawB)));
+                        return a > 0 ? roundMoney(Math.max(0, totalAmt - a)) : 0;
+                    })(),
                     paymentMode: payMode,
                     invoiceNo: invNo || (visitStatusVal === 'Pending' ? '' : 'INV-SHEET'),
                     driveFileUrl: driveUrl
@@ -1276,6 +1286,8 @@
                     if (v.treatment && v.treatment !== 'Dental Treatment & Procedure') matchedInv.treatment = v.treatment;
                     if (v.advancePayment > 0 && matchedInv.advancePayment <= 0) matchedInv.advancePayment = v.advancePayment;
                     if (v.balanceRemaining > 0 && matchedInv.balanceRemaining <= 0) matchedInv.balanceRemaining = v.balanceRemaining;
+                    if (matchedInv.advancePayment > 0 && v.advancePayment <= 0) v.advancePayment = matchedInv.advancePayment;
+                    if (matchedInv.balanceRemaining > 0 && v.balanceRemaining <= 0) v.balanceRemaining = matchedInv.balanceRemaining;
                     if (p.opNumber && !matchedInv.opNumber) matchedInv.opNumber = p.opNumber;
                     if (p.address && !matchedInv.address) matchedInv.address = p.address;
                     if (v.driveFileUrl && !matchedInv.driveFileUrl) matchedInv.driveFileUrl = v.driveFileUrl;
@@ -1729,6 +1741,172 @@
         });
     }
 
+    function savePaymentDetailsOverride(record) {
+        if (!record) return;
+        const adv = roundMoney(Math.max(0, parseNum(record.advancePayment)));
+        const bal = roundMoney(Math.max(0, parseNum(record.balanceRemaining)));
+        const tot = roundMoney(Math.max(0, parseNum(record.totalAmount)));
+        const invKey = cleanInvKey(record.invoiceNo || record.id || '');
+        const vid = String(record.visitId || '').trim();
+        if (!vid && isPlaceholderInvKey(invKey) && adv <= 0 && bal <= 0) return;
+
+        const list = readJsonStorage(STORAGE_KEYS.paymentDetailsOverrides, []);
+        const entry = {
+            visitId: vid,
+            invoiceNo: !isPlaceholderInvKey(invKey) ? String(record.invoiceNo || record.id || '').trim() : '',
+            opNumber: String(record.opNumber || '').trim(),
+            phone: String(record.phone || '').trim(),
+            fullName: String(record.fullName || record.patientName || '').trim(),
+            visitDate: normalizeYmd(record.date || record.timestamp || ''),
+            totalAmount: tot,
+            advancePayment: adv,
+            balanceRemaining: bal,
+            paymentMode: String(record.paymentMode || '').trim(),
+            updatedAt: Date.now()
+        };
+        const idx = list.findIndex(item => {
+            if (!item) return false;
+            if (entry.visitId && item.visitId && item.visitId === entry.visitId) return true;
+            const itemInv = cleanInvKey(item.invoiceNo || '');
+            if (entry.invoiceNo && !isPlaceholderInvKey(itemInv) && itemInv === cleanInvKey(entry.invoiceNo)) return true;
+            return samePatientIdentity(item, entry) &&
+                (!entry.visitDate || !item.visitDate || item.visitDate === entry.visitDate) &&
+                Math.abs(parseNum(item.totalAmount) - entry.totalAmount) < 1.0;
+        });
+        if (idx >= 0) list[idx] = entry;
+        else list.push(entry);
+        writeJsonStorage(STORAGE_KEYS.paymentDetailsOverrides, list.slice(-300));
+    }
+
+    function applyPaymentDetailsOverrides(patients, invoices) {
+        const list = readJsonStorage(STORAGE_KEYS.paymentDetailsOverrides, []);
+        if (!Array.isArray(list) || list.length === 0) return;
+        const now = Date.now();
+        const recentWindowMs = 10 * 60 * 1000;
+        const remaining = [];
+
+        const matchesOv = (ov, target) => {
+            if (!ov || !target) return false;
+            const ovInv = cleanInvKey(ov.invoiceNo || '');
+            const tInv = cleanInvKey(target.invoiceNo || target.id || '');
+            if (!isPlaceholderInvKey(ovInv) && !isPlaceholderInvKey(tInv)) {
+                return ovInv === tInv;
+            }
+            if (ov.visitId && target.visitId && ov.visitId === target.visitId) return true;
+            if (!samePatientIdentity(ov, target)) return false;
+            const tDate = normalizeYmd(target.date || target.timestamp || '');
+            const tTot = parseNum(target.totalAmount);
+            return (!ov.visitDate || !tDate || ov.visitDate === tDate) &&
+                (ov.totalAmount <= 0 || tTot <= 0 || Math.abs(ov.totalAmount - tTot) < 1.0);
+        };
+
+        list.forEach(ov => {
+            if (!ov) return;
+            const ovAdv = roundMoney(Math.max(0, parseNum(ov.advancePayment)));
+            const ovBal = roundMoney(Math.max(0, parseNum(ov.balanceRemaining)));
+            const isRecent = (now - (parseNum(ov.updatedAt) || 0)) < recentWindowMs;
+            let matchedCloudExact = false;
+
+            if (Array.isArray(invoices)) {
+                invoices.forEach(inv => {
+                    if (!matchesOv(ov, inv)) return;
+                    const cAdv = roundMoney(Math.max(0, parseNum(inv.advancePayment)));
+                    const cBal = roundMoney(Math.max(0, parseNum(inv.balanceRemaining)));
+                    if (Math.abs(cAdv - ovAdv) < 0.01 && Math.abs(cBal - ovBal) < 0.01) {
+                        matchedCloudExact = true;
+                        return;
+                    }
+                    if ((cAdv === 0 && cBal === 0 && (ovAdv > 0 || ovBal > 0)) || isRecent) {
+                        inv.advancePayment = ovAdv;
+                        inv.balanceRemaining = ovBal;
+                        if (ov.paymentMode && inv.paymentMode === 'Cash' && ov.paymentMode !== 'Cash') {
+                            inv.paymentMode = ov.paymentMode;
+                        }
+                    }
+                });
+            }
+
+            if (Array.isArray(patients)) {
+                patients.forEach(pat => {
+                    if (!samePatientIdentity(pat, ov)) return;
+                    const visits = Array.isArray(pat.visits) ? pat.visits : [];
+                    visits.forEach(v => {
+                        const vCandidate = { ...v, fullName: pat.fullName, phone: pat.phone, opNumber: v.opNumber || pat.opNumber };
+                        if (!matchesOv(ov, vCandidate)) return;
+                        const cAdv = roundMoney(Math.max(0, parseNum(v.advancePayment)));
+                        const cBal = roundMoney(Math.max(0, parseNum(v.balanceRemaining)));
+                        if (Math.abs(cAdv - ovAdv) < 0.01 && Math.abs(cBal - ovBal) < 0.01) {
+                            matchedCloudExact = true;
+                            return;
+                        }
+                        if ((cAdv === 0 && cBal === 0 && (ovAdv > 0 || ovBal > 0)) || isRecent) {
+                            v.advancePayment = ovAdv;
+                            v.balanceRemaining = ovBal;
+                            if (ov.paymentMode && (!v.paymentMode || v.paymentMode === 'Cash') && ov.paymentMode !== 'Cash') {
+                                v.paymentMode = ov.paymentMode;
+                            }
+                        }
+                    });
+                    const patInvs = Array.isArray(pat.invoices) ? pat.invoices : [];
+                    patInvs.forEach(inv => {
+                        if (!matchesOv(ov, inv)) return;
+                        const cAdv = roundMoney(Math.max(0, parseNum(inv.advancePayment)));
+                        const cBal = roundMoney(Math.max(0, parseNum(inv.balanceRemaining)));
+                        if ((cAdv === 0 && cBal === 0 && (ovAdv > 0 || ovBal > 0)) || isRecent) {
+                            inv.advancePayment = ovAdv;
+                            inv.balanceRemaining = ovBal;
+                            if (ov.paymentMode && inv.paymentMode === 'Cash' && ov.paymentMode !== 'Cash') {
+                                inv.paymentMode = ov.paymentMode;
+                            }
+                        }
+                    });
+                });
+            }
+
+            if (!matchedCloudExact && (ovAdv > 0 || ovBal > 0 || isRecent)) {
+                remaining.push(ov);
+            }
+        });
+
+        writeJsonStorage(STORAGE_KEYS.paymentDetailsOverrides, remaining.slice(-300));
+    }
+
+    function resolveInvoicePaymentDetails(rawInv, fallbackPatient) {
+        if (!rawInv) return null;
+        const p = fallbackPatient || {};
+        const invKey = cleanInvKey(rawInv.invoiceNo || rawInv.id);
+        const validKey = !isPlaceholderInvKey(invKey);
+        const localInvs = readJsonStorage(STORAGE_KEYS.invoices, []);
+        const richInv = validKey ? localInvs.find(i => cleanInvKey(i.invoiceNo || i.id) === invKey) : null;
+        const pVisits = Array.isArray(p.visits) ? p.visits : [];
+        const rawDate = normalizeYmd(rawInv.date || rawInv.timestamp || '');
+        const rawTot = parseNum(rawInv.totalAmount);
+        const matchedVisit = pVisits.find(v => {
+            const vk = cleanInvKey(v.invoiceNo);
+            if (validKey && !isPlaceholderInvKey(vk) && vk === invKey) return true;
+            const vd = normalizeYmd(v.date || v.timestamp || '');
+            return rawDate && vd && rawDate === vd && Math.abs(parseNum(v.totalAmount) - rawTot) < 1.0;
+        }) || (pVisits.length === 1 && Math.abs(parseNum(pVisits[0].totalAmount) - rawTot) < 1.0 ? pVisits[0] : null);
+
+        const norm = normalizeInvoiceRecord({
+            ...(matchedVisit || {}),
+            ...(richInv || {}),
+            ...rawInv,
+            consultationCharge: parseNum(rawInv.consultationCharge) || (richInv ? parseNum(richInv.consultationCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.consultationCharge) : 0),
+            xrayCharge: parseNum(rawInv.xrayCharge) || (richInv ? parseNum(richInv.xrayCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.xrayCharge) : 0),
+            pharmacyCharge: parseNum(rawInv.pharmacyCharge) || (richInv ? parseNum(richInv.pharmacyCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.pharmacyCharge) : 0),
+            advancePayment: parseNum(rawInv.advancePayment) || (richInv ? parseNum(richInv.advancePayment) : 0) || (matchedVisit ? parseNum(matchedVisit.advancePayment) : 0),
+            balanceRemaining: parseNum(rawInv.balanceRemaining) || (richInv ? parseNum(richInv.balanceRemaining) : 0) || (matchedVisit ? parseNum(matchedVisit.balanceRemaining) : 0),
+            customCharges: (Array.isArray(rawInv.customCharges) && rawInv.customCharges.length) ? rawInv.customCharges : ((richInv && richInv.customCharges) || (matchedVisit && matchedVisit.customCharges) || []),
+            treatment: rawInv.treatment || (richInv && richInv.treatment) || (matchedVisit && (matchedVisit.treatment || matchedVisit.diseaseHistory)) || ''
+        }, p);
+
+        if (norm) {
+            applyPaymentDetailsOverrides(null, [norm]);
+        }
+        return norm;
+    }
+
     function queuePendingRegistration(payload) {
         if (!payload) return;
         const list = readJsonStorage(STORAGE_KEYS.pendingSync, []);
@@ -1886,6 +2064,7 @@
                 : [];
             applyVisitStatusOverrides(merged.patients, pendingStatusUpdates);
             deduplicatePatientVisits(merged.patients);
+            applyPaymentDetailsOverrides(merged.patients, merged.invoices);
 
             let mergedAppointments;
             if (appointmentsCloudOk) {
@@ -1941,6 +2120,7 @@
         applyAppointmentDateOverrides(merged.patients, pendingDateUpdates);
         applyVisitStatusOverrides(merged.patients, pendingStatusUpdates);
         deduplicatePatientVisits(merged.patients);
+        applyPaymentDetailsOverrides(merged.patients, merged.invoices);
         return {
             patients: merged.patients,
             invoices: merged.invoices,
@@ -2079,9 +2259,17 @@
         .meta-sep { margin-right: 10px; font-weight: 700; }
         .meta-val { font-weight: 500; }
         .meta-right { text-align: right; display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
-        table.inv-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 26px; font-size: 12.5px; }
+        .inv-table-wrap { margin-bottom: 14px; }
+        table.inv-table { width: 100%; border-collapse: collapse; border: 1px solid #000; margin-bottom: 10px; font-size: 12.5px; }
         table.inv-table th { border: 1px solid #000; padding: 7px 8px; font-weight: 700; background: #fff; color: #000; }
         table.inv-table tr.total-row td { border: 1px solid #000; padding: 7px 10px; font-weight: 700; font-size: 13.5px; }
+        .adv-bal-section { border: 1px solid #000; margin-bottom: 22px; }
+        .adv-bal-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 5px 10px; border-bottom: 1px solid #000; background: #f8fafc; }
+        .adv-bal-grid { display: flex; justify-content: space-between; }
+        .adv-bal-item { flex: 1; display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-right: 1px solid #000; font-size: 12.5px; }
+        .adv-bal-item:last-child { border-right: none; }
+        .adv-bal-lbl { font-weight: 700; }
+        .adv-bal-val { font-weight: 800; }
         .inv-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding: 0 8px; }
         .hosp-seal-img { width: 105px; height: 105px; object-fit: contain; }
         .center-text-col { flex: 1; text-align: center; font-size: 12px; font-weight: 700; color: #000; padding: 0 12px; text-transform: uppercase; }
@@ -2135,17 +2323,25 @@
                     <td colspan="4" style="text-align: right;">Net Amount Rs:</td>
                     <td style="text-align: right;">${formatMoney(total)}</td>
                 </tr>
-                ${(parseNum(inv.advancePayment) > 0 || parseNum(inv.balanceRemaining) > 0) ? `
-                <tr class="total-row">
-                    <td colspan="4" style="text-align: right;">Advance Paid Rs:</td>
-                    <td style="text-align: right;">${formatMoney(inv.advancePayment)}</td>
-                </tr>
-                <tr class="total-row">
-                    <td colspan="4" style="text-align: right;">Balance Remaining Rs:</td>
-                    <td style="text-align: right;">${formatMoney(inv.balanceRemaining)}</td>
-                </tr>` : ''}
             </tfoot>
         </table>
+        <div class="adv-bal-section">
+            <div class="adv-bal-title">Advance &amp; Balance Details</div>
+            <div class="adv-bal-grid">
+                <div class="adv-bal-item">
+                    <span class="adv-bal-lbl">Advance Paid Rs:</span>
+                    <span class="adv-bal-val">${formatMoney(inv.advancePayment)}</span>
+                </div>
+                <div class="adv-bal-item">
+                    <span class="adv-bal-lbl">Balance Remaining Rs:</span>
+                    <span class="adv-bal-val">${formatMoney(inv.balanceRemaining)}</span>
+                </div>
+                <div class="adv-bal-item">
+                    <span class="adv-bal-lbl">Payment Mode:</span>
+                    <span class="adv-bal-val">${escapeHtml(inv.paymentMode || 'Cash')}</span>
+                </div>
+            </div>
+        </div>
         <div class="inv-footer">
             <div><img src="${hospSealSrc}" alt="Hospital Seal" class="hosp-seal-img"></div>
             <div class="center-text-col">FOR MANJALY MULTI SPECIALITY DENTAL CARE</div>
@@ -2234,7 +2430,9 @@ ${inv.phone ? `*Phone:* ${inv.phone}\n` : ''}${inv.doctorConsulted ? `*Doctor Co
 ${breakdown}
 ────────────────────────
 *NET AMOUNT:* ₹${parseNum(inv.totalAmount).toFixed(2)}
-${(parseNum(inv.advancePayment) > 0 || parseNum(inv.balanceRemaining) > 0) ? `*Advance Paid:* ₹${parseNum(inv.advancePayment).toFixed(2)}\n*Balance Remaining:* ₹${parseNum(inv.balanceRemaining).toFixed(2)}\n` : ''}*Payment Mode:* PAID (${inv.paymentMode || 'Cash'})
+*Advance Paid:* ₹${parseNum(inv.advancePayment).toFixed(2)}
+*Balance Remaining:* ₹${parseNum(inv.balanceRemaining).toFixed(2)}
+*Payment Mode:* PAID (${inv.paymentMode || 'Cash'})
 ────────────────────────
 Thank you for choosing Manjaly Dental Care!
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
@@ -2272,13 +2470,15 @@ Thank you for choosing Manjaly Dental Care!
 
         const advAmt = parseNum(inv.advancePayment);
         const balAmt = parseNum(inv.balanceRemaining);
-        const showAdvBal = advAmt > 0 || balAmt > 0;
+        const advBalSection = docRoot.getElementById('invModalAdvanceBalanceSection');
         const advRow = docRoot.getElementById('invModalAdvanceRow');
         const balRow = docRoot.getElementById('invModalBalanceRow');
-        if (advRow) advRow.style.display = showAdvBal ? 'table-row' : 'none';
-        if (balRow) balRow.style.display = showAdvBal ? 'table-row' : 'none';
+        if (advBalSection) advBalSection.style.display = 'block';
+        if (advRow) advRow.style.display = 'flex';
+        if (balRow) balRow.style.display = 'flex';
         setEl('invModalAdvance', formatMoney(advAmt));
         setEl('invModalBalance', formatMoney(balAmt));
+        setEl('invModalPaymentMode', inv.paymentMode || 'Cash');
 
         const phoneRow = docRoot.getElementById('invModalPhoneRow');
         if (phoneRow) phoneRow.style.display = inv.phone ? 'flex' : 'none';
@@ -2397,6 +2597,7 @@ Thank you for choosing Manjaly Dental Care!
             visitStatus: visitStatus
         });
         upsertLocalPatient(fullPayload, localInv);
+        savePaymentDetailsOverride({ ...localInv, visitId: fullPayload.visitId || '' });
         _lastSyncData = null;
         _lastSyncAt = 0;
 
@@ -2756,6 +2957,7 @@ Thank you for choosing Manjaly Dental Care!
         writeJsonStorage(STORAGE_KEYS.visitStatusOverrides, []);
         writeJsonStorage(STORAGE_KEYS.pendingIntakes, []);
         writeJsonStorage(STORAGE_KEYS.appointmentDateOverrides, []);
+        writeJsonStorage(STORAGE_KEYS.paymentDetailsOverrides, []);
         try {
             localStorage.removeItem('dental_recent_searches');
             localStorage.removeItem('dental_cached_patients_directory');
@@ -2766,6 +2968,7 @@ Thank you for choosing Manjaly Dental Care!
             localStorage.removeItem(STORAGE_KEYS.visitStatusOverrides);
             localStorage.removeItem(STORAGE_KEYS.pendingIntakes);
             localStorage.removeItem(STORAGE_KEYS.appointmentDateOverrides);
+            localStorage.removeItem(STORAGE_KEYS.paymentDetailsOverrides);
         } catch (_) {}
         _lastSyncData = { patients: [], invoices: [], appointments: [], fromCloud: true };
         _lastSyncAt = Date.now();
@@ -2914,6 +3117,8 @@ Thank you for choosing Manjaly Dental Care!
         samePatientIdentity,
         normalizeOpKey,
         normalizeInvoiceRecord,
+        resolveInvoicePaymentDetails,
+        savePaymentDetailsOverride,
         upsertLocalInvoice,
         upsertLocalPatient,
         queuePendingRegistration,
