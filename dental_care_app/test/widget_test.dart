@@ -2368,5 +2368,59 @@ void main() {
       expect(find.text('Total Advance Paid'), findsOneWidget);
       expect(find.text('Total Balance Due'), findsOneWidget);
     });
+
+    testWidgets('AdvanceBalanceScreen Balance Paid settles balance, updates Accounts, and regenerates invoice', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService();
+      await storage.initialize();
+      await storage.clearAllDataLocally();
+
+      final todayYmd = DateTime.now().toIso8601String().substring(0, 10);
+      await storage.saveInvoice(
+        Invoice(
+          id: 'INV-BAL-SETTLE-1',
+          patientName: 'Balance Patient',
+          phone: '9847001122',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: todayYmd,
+          opNumber: 'OP-2612-2001',
+          treatmentCharge: 1000.0,
+          treatment: 'RCT',
+          totalAmount: 1000.0,
+          advancePayment: 400.0,
+          balanceRemaining: 600.0,
+          paymentMode: 'Pending',
+        ),
+      );
+
+      await tester.pumpWidget(MaterialApp(home: AdvanceBalanceScreen(storage: storage)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Balance Due'), findsNWidgets(2));
+      expect(find.text('Balance Paid'), findsOneWidget);
+
+      await tester.tap(find.text('Balance Paid'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Settle Balance Payment'), findsOneWidget);
+      // Select UPI / Online mode
+      await tester.tap(find.text('UPI / Online'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Confirm Balance Paid'));
+      await tester.pumpAndSettle();
+
+      // Regenerated invoice dialog opens automatically with 0.00 balance
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+      final updated = storage.resolveInvoiceWithStoredData(storage.invoices.first);
+      expect(updated.advancePayment, 1000.0);
+      expect(updated.balanceRemaining, 0.0);
+      expect(updated.paymentMode, 'UPI / Online');
+
+      // Accounts summary reflects UPI / Online instead of Pending
+      final summary = storage.getAccountsSummary('today');
+      expect((summary['upiTotal'] as double), 1000.0);
+      expect((summary['pendingTotal'] as double), 0.0);
+    });
   });
 }
