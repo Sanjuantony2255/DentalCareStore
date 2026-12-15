@@ -229,14 +229,14 @@ class InvoiceReceiptDialog extends StatelessWidget {
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>Bill No : $billNo - Manjaly Dental Care</title>
+    <title>Bill No : $billNo</title>
     <style>
         @page { size: A4; margin: 20mm 15mm; }
         body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; padding: 25px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         .invoice-box { max-width: 740px; margin: 0 auto; background: #fff; }
         .inv-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 24px; }
         .clinic-info { text-align: left; }
-        .clinic-name { font-size: 19px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 6px 0; color: #000; font-family: Arial, sans-serif; }
+        .clinic-name { font-size: 19px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 6px 0; color: #000; font-family: Arial, sans-serif; display: none; }
         .clinic-address { font-size: 13px; color: #111; margin-bottom: 4px; }
         .clinic-mobile { font-size: 13px; color: #111; }
         .clinic-logo-wrap { width: 95px; height: 95px; }
@@ -265,7 +265,7 @@ class InvoiceReceiptDialog extends StatelessWidget {
         .inv-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 25px; padding: 0 10px; }
         .hosp-seal-col { width: 140px; text-align: left; }
         .hosp-seal-img { width: 110px; height: 110px; object-fit: contain; }
-        .center-text-col { flex: 1; text-align: center; font-size: 12.5px; font-weight: 700; color: #000; padding: 0 15px; }
+        .center-text-col { flex: 1; text-align: center; font-size: 12.5px; font-weight: 700; color: #000; padding: 0 15px; display: none; }
         .doctor-col { width: 180px; text-align: center; display: flex; flex-direction: column; align-items: center; }
         .sign-img { max-height: 55px; max-width: 120px; object-fit: contain; }
         .drseal-img { max-height: 58px; max-width: 145px; object-fit: contain; margin-top: 4px; }
@@ -416,15 +416,6 @@ class InvoiceReceiptDialog extends StatelessWidget {
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(
-                        'MANJALY MULTI SPECIALITY DENTAL CARE',
-                        style: const pw.TextStyle(
-                          fontSize: 14,
-                          fontWeight: pw.FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      pw.SizedBox(height: 4),
                       pw.Text(
                         'Near MJ Supermarket ,Valakkavu Mulayam p.o,Thrissur,Kerala-680751',
                         style: const pw.TextStyle(fontSize: 9.5),
@@ -723,19 +714,8 @@ class InvoiceReceiptDialog extends StatelessWidget {
                         : pw.SizedBox(),
                   ),
 
-                  // Center: FOR MANJALY MULTI SPECIALITY DENTAL CARE
-                  pw.Expanded(
-                    child: pw.Padding(
-                      padding: const pw.EdgeInsets.symmetric(horizontal: 10),
-                      child: pw.Center(
-                        child: pw.Text(
-                          'FOR MANJALY MULTI SPECIALITY DENTAL CARE',
-                          style: const pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold),
-                          textAlign: pw.TextAlign.center,
-                        ),
-                      ),
-                    ),
-                  ),
+                  // Center spacer (hospital name hidden)
+                  pw.Expanded(child: pw.SizedBox()),
 
                   // Right: Doctor's Signature & Doctor Stamp Seal
                   pw.Container(
@@ -866,7 +846,6 @@ class InvoiceReceiptDialog extends StatelessWidget {
       final breakdownList = items.map((it) => '• ${it.treatment} (x${it.nos}): Rs. ${it.amount.toStringAsFixed(2)}').toList();
 
       final text = '''
-🏥 *MANJALY MULTI SPECIALITY DENTAL CARE*
 📍 Near MJ Supermarket, Valakkavu Mulayam p.o, Thrissur, Kerala-680751
 📞 Mobile: 6238497517, 9072467117
 ━━━━━━━━━━━━━━━━━━━━━━━━
@@ -944,16 +923,24 @@ ${breakdownList.join('\n')}
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'MANJALY MULTI SPECIALITY DENTAL CARE',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.3,
-                            color: Color(0xFF0F172A),
+                        Visibility(
+                          visible: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'MANJALY MULTI SPECIALITY DENTAL CARE',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.3,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                              SizedBox(height: 4),
+                            ],
                           ),
                         ),
-                        SizedBox(height: 4),
                         Text(
                           'Near MJ Supermarket ,Valakkavu Mulayam p.o,Thrissur,Kerala-680751',
                           style: TextStyle(fontSize: 11, color: Color(0xFF334155)),
@@ -1240,14 +1227,17 @@ ${breakdownList.join('\n')}
                     ),
                   ),
 
-                  // Center Text
+                  // Center Spacer (hospital name hidden)
                   const Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        'FOR MANJALY MULTI SPECIALITY DENTAL CARE',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.black),
+                    child: Visibility(
+                      visible: false,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: Text(
+                          'FOR MANJALY MULTI SPECIALITY DENTAL CARE',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: Colors.black),
+                        ),
                       ),
                     ),
                   ),

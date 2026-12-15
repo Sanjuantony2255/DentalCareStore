@@ -4068,6 +4068,17 @@ body {
     overflow: hidden;
 }
 
+.sidebar-brand-info,
+.sidebar-brand-credit,
+.credit-clinic-name,
+.credit-developer,
+.mobile-brand-title span,
+.hospital-brand-badge,
+.ref-inv-clinic-title,
+.ref-inv-footer-company {
+    display: none !important;
+}
+
 .sidebar-brand-credit {
     font-size: 0.76rem;
     color: #475569;

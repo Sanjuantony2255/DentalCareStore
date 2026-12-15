@@ -2128,7 +2128,7 @@ function buildInvoiceHtml(inv) {
     '<div class="invoice-box">' +
     '<div class="no-print-bar"><button class="btn-print" onclick="window.print()">🖨️ Print Invoice</button></div>' +
     '<div class="hospital-header">' +
-    '  <h1 class="hospital-name">MANJALY MULTI SPECIALITY DENTAL CARE</h1>' +
+    '  <h1 class="hospital-name" style="display:none;">MANJALY MULTI SPECIALITY DENTAL CARE</h1>' +
     '  <div class="hospital-sub">Valakkavu, above MJ supermarket, Thrissur, Kerala 680751</div>' +
     '  <div class="hospital-contact">Phone: +91 6238497517 • Email: manjalymdc@gmail.com</div>' +
     '</div>' +
@@ -2200,7 +2200,7 @@ function buildInvoiceHtml(inv) {
     '  <div class="sign-col" style="text-align: center; width: 200px; font-size: 11px; font-weight: bold; text-transform: uppercase;"><div class="sign-line" style="height: 20px; border-bottom: 1.5px solid #000; margin-bottom: 4px;"></div>Doctor\'s Seal & Signature</div>' +
     '  <div class="sign-col" style="text-align: center; width: 200px; font-size: 11px; font-weight: bold; text-transform: uppercase;"><div class="sign-line" style="height: 20px; border-bottom: 1.5px solid #000; margin-bottom: 4px;"></div>Authorized Hospital Seal</div>' +
     '</div>' +
-    '<div class="footer"><p>* Computer generated clinical invoice issued by Manjaly Multi Speciality Dental Care. Valid for all official and claim purposes.</p></div>' +
+    '<div class="footer"><p>* Computer generated clinical invoice. Valid for all official and claim purposes.</p></div>' +
     '</div></body></html>';
 }
 

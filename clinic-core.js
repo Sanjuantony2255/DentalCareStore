@@ -2242,13 +2242,13 @@
 <html>
 <head>
     <meta charset="UTF-8">
-    <title>Bill No : ${escapeHtml(billNo)} - Manjaly Dental Care</title>
+    <title>Bill No : ${escapeHtml(billNo)}</title>
     <style>
         @page { size: A4; margin: 18mm 14mm; }
         body { font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; margin: 0; padding: 24px; -webkit-print-color-adjust: exact; print-color-adjust: exact; ${bwCss} }
         .invoice-box { max-width: 720px; margin: 0 auto; background: #fff; }
         .inv-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px; }
-        .clinic-name { font-size: 19px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 6px 0; color: #000; }
+        .clinic-name { font-size: 19px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; margin: 0 0 6px 0; color: #000; display: none; }
         .clinic-address { font-size: 12.5px; color: #111; margin-bottom: 4px; }
         .clinic-mobile { font-size: 12.5px; font-weight: 600; color: #111; }
         .clinic-logo { width: 88px; height: 88px; object-fit: contain; }
@@ -2272,7 +2272,7 @@
         .adv-bal-val { font-weight: 800; }
         .inv-footer { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding: 0 8px; }
         .hosp-seal-img { width: 105px; height: 105px; object-fit: contain; }
-        .center-text-col { flex: 1; text-align: center; font-size: 12px; font-weight: 700; color: #000; padding: 0 12px; text-transform: uppercase; }
+        .center-text-col { flex: 1; text-align: center; font-size: 12px; font-weight: 700; color: #000; padding: 0 12px; text-transform: uppercase; display: none; }
         .doctor-col { width: 170px; text-align: center; display: flex; flex-direction: column; align-items: center; }
         .sign-img { max-height: 52px; max-width: 115px; object-fit: contain; }
         .drseal-img { max-height: 55px; max-width: 140px; object-fit: contain; margin-top: 4px; }
@@ -2416,8 +2416,7 @@
         const dateStr = formatDisplayDate(inv.date || inv.timestamp);
         const breakdown = items.map(it => `• ${it.treatment} (x${it.nos}): ₹${it.amount.toFixed(2)}`).join('\n');
 
-        const text = `🏥 *MANJALY MULTI SPECIALITY DENTAL CARE*
-📍 Near MJ Supermarket, Valakkavu Mulayam p.o, Thrissur, Kerala-680751
+        const text = `📍 Near MJ Supermarket, Valakkavu Mulayam p.o, Thrissur, Kerala-680751
 📞 Mobile: +91 9072467117, +91 6238497517 | ✉️ manjalymdc@gmail.com
 ━━━━━━━━━━━━━━━━━━━━━━━━
 🧾 *OFFICIAL PATIENT INVOICE & RECEIPT*
@@ -2434,7 +2433,7 @@ ${breakdown}
 *Balance Remaining:* ₹${parseNum(inv.balanceRemaining).toFixed(2)}
 *Payment Mode:* PAID (${inv.paymentMode || 'Cash'})
 ────────────────────────
-Thank you for choosing Manjaly Dental Care!
+Thank you!
 ━━━━━━━━━━━━━━━━━━━━━━━━`;
 
         const phoneDigits = digitsOnly(inv.phone);

@@ -12,6 +12,7 @@ import 'package:dental_care_app/screens/registration_screen.dart';
 import 'package:dental_care_app/screens/doctor_screen.dart';
 import 'package:dental_care_app/screens/patients_screen.dart';
 import 'package:dental_care_app/screens/search_records_screen.dart';
+import 'package:dental_care_app/screens/home_screen.dart';
 import 'package:dental_care_app/screens/accounts_screen.dart';
 
 void main() {
@@ -1961,6 +1962,51 @@ void main() {
       expect(htmlZero.contains('0.00'), true);
       final pdfZero = await InvoiceReceiptDialog.generateInvoicePdfBytes(zeroAdv);
       expect(pdfZero.isNotEmpty, true);
+    });
+
+    testWidgets('HomeScreen and InvoiceReceiptDialog hide hospital name and developer name', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService();
+      await storage.initialize();
+
+      await tester.pumpWidget(MaterialApp(home: HomeScreen(storage: storage)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Manjaly Dental'), findsNothing);
+      expect(find.text('Multi Speciality Dental Clinic'), findsNothing);
+
+      final scaffoldState = tester.firstState<ScaffoldState>(find.byType(Scaffold));
+      scaffoldState.openDrawer();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Manjaly Dental'), findsNothing);
+      expect(find.text('Multi Speciality Dental Care & Surgery'), findsNothing);
+      expect(find.text('Developed by Sanju Antony'), findsNothing);
+
+      final sampleInv = Invoice(
+        id: 'INV-HIDE-1',
+        patientName: 'Test Patient',
+        phone: '9847000001',
+        doctor: 'Dr. Jeswin Jose BDS',
+        date: '2026-12-15',
+        consultationCharge: 300.0,
+        totalAmount: 300.0,
+        advancePayment: 100.0,
+        balanceRemaining: 200.0,
+        paymentMode: 'Cash',
+      );
+      await tester.pumpWidget(MaterialApp(home: InvoiceReceiptDialog(invoice: sampleInv)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('MANJALY MULTI SPECIALITY DENTAL CARE'), findsNothing);
+      expect(find.text('FOR MANJALY MULTI SPECIALITY DENTAL CARE'), findsNothing);
+      expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
+
+      final html = InvoiceReceiptDialog.generatePrintableHtml(sampleInv);
+      expect(html.contains('<title>Bill No :'), true);
+      expect(html.contains('- Manjaly Dental Care</title>'), false);
+      expect(html.contains('.clinic-name {'), true);
+      expect(html.contains('display: none'), true);
     });
   });
 }
