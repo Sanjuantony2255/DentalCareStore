@@ -1990,7 +1990,7 @@ void main() {
       expect(pdfZero.isNotEmpty, true);
     });
 
-    testWidgets('HomeScreen and InvoiceReceiptDialog hide hospital name and developer name', (WidgetTester tester) async {
+    testWidgets('HomeScreen and InvoiceReceiptDialog show hospital name and developer name', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final storage = StorageService();
       await storage.initialize();
@@ -1998,19 +1998,19 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: HomeScreen(storage: storage)));
       await tester.pumpAndSettle();
 
-      expect(find.text('Manjaly Dental'), findsNothing);
-      expect(find.text('Multi Speciality Dental Clinic'), findsNothing);
+      expect(find.text('Manjaly Dental'), findsOneWidget);
+      expect(find.text('Multi Speciality Dental Clinic'), findsOneWidget);
 
       final scaffoldState = tester.firstState<ScaffoldState>(find.byType(Scaffold));
       scaffoldState.openDrawer();
       await tester.pumpAndSettle();
 
-      expect(find.text('Manjaly Dental'), findsNothing);
-      expect(find.text('Multi Speciality Dental Care & Surgery'), findsNothing);
-      expect(find.text('Developed by Sanju Antony'), findsNothing);
+      expect(find.text('Manjaly Dental'), findsNWidgets(2));
+      expect(find.text('Multi Speciality Dental Care & Surgery'), findsOneWidget);
+      expect(find.text('Developed by Sanju Antony'), findsOneWidget);
 
       final sampleInv = Invoice(
-        id: 'INV-HIDE-1',
+        id: 'INV-SHOW-1',
         patientName: 'Test Patient',
         phone: '9847000001',
         doctor: 'Dr. Jeswin Jose BDS',
@@ -2024,15 +2024,15 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: InvoiceReceiptDialog(invoice: sampleInv)));
       await tester.pumpAndSettle();
 
-      expect(find.text('MANJALY MULTI SPECIALITY DENTAL CARE'), findsNothing);
-      expect(find.text('FOR MANJALY MULTI SPECIALITY DENTAL CARE'), findsNothing);
+      expect(find.text('MANJALY MULTI SPECIALITY DENTAL CARE'), findsOneWidget);
+      expect(find.text('FOR MANJALY MULTI SPECIALITY DENTAL CARE'), findsOneWidget);
       expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
 
       final html = InvoiceReceiptDialog.generatePrintableHtml(sampleInv);
       expect(html.contains('<title>Bill No :'), true);
-      expect(html.contains('- Manjaly Dental Care</title>'), false);
-      expect(html.contains('.clinic-name {'), true);
-      expect(html.contains('display: none'), true);
+      expect(html.contains('MANJALY MULTI SPECIALITY DENTAL CARE'), true);
+      expect(html.contains('FOR MANJALY MULTI SPECIALITY DENTAL CARE'), true);
+      expect(html.contains('.clinic-name { font-size: 19px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase; margin: 0 0 6px 0; color: #000; font-family: Arial, sans-serif; }'), true);
     });
 
     testWidgets('DoctorScreen and PatientsScreen show latest patient first and AdvanceBalanceScreen shows resolved amounts', (WidgetTester tester) async {
