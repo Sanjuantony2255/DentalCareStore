@@ -7,11 +7,17 @@ import '../theme/app_theme.dart';
 import '../widgets/stat_card.dart';
 import '../widgets/invoice_receipt_dialog.dart';
 import '../widgets/admin_password_dialog.dart';
+import 'advance_balance_screen.dart';
 
 class AccountsScreen extends StatefulWidget {
   final StorageService storage;
+  final int initialPage;
 
-  const AccountsScreen({super.key, required this.storage});
+  const AccountsScreen({
+    super.key,
+    required this.storage,
+    this.initialPage = 0,
+  });
 
   @override
   State<AccountsScreen> createState() => _AccountsScreenState();
@@ -20,6 +26,7 @@ class AccountsScreen extends StatefulWidget {
 class _AccountsScreenState extends State<AccountsScreen> {
   String _selectedPeriod = 'all'; // 'today', 'week', 'month', 'all'
   bool _isDeletingAll = false;
+  late int _subPage = widget.initialPage; // 0 = Accounts & Revenue, 1 = Advance & Balance
 
   Future<void> _handleForceDeleteAll() async {
     final confirmedPwd = await promptAdminPasswordValue(
@@ -65,6 +72,69 @@ class _AccountsScreenState extends State<AccountsScreen> {
     );
   }
 
+  Widget _buildSectionToggle() {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF1F5F9),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      padding: const EdgeInsets.all(4),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _subPage = 0),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: _subPage == 0 ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: _subPage == 0
+                      ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4)]
+                      : [],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '📊 Accounts & Revenue',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    color: _subPage == 0 ? AppTheme.primaryTeal : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => setState(() => _subPage = 1),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: _subPage == 1 ? Colors.white : Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: _subPage == 1
+                      ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 4)]
+                      : [],
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  '💰 Advance & Balance',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    color: _subPage == 1 ? AppTheme.primaryTeal : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
@@ -72,81 +142,110 @@ class _AccountsScreenState extends State<AccountsScreen> {
     return AnimatedBuilder(
       animation: widget.storage,
       builder: (context, _) {
+        if (_subPage == 1) {
+          return Scaffold(
+            appBar: AppBar(
+              title: const Text('Accounts & Advance Balance'),
+            ),
+            body: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                  child: _buildSectionToggle(),
+                ),
+                Expanded(
+                  child: AdvanceBalanceScreen(storage: widget.storage, embedded: true),
+                ),
+              ],
+            ),
+          );
+        }
+
         if (!widget.storage.isAdmin) {
           return Scaffold(
             appBar: AppBar(title: const Text('Accounts & Revenue')),
-            body: Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Card(
-                  elevation: 2,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: const BoxDecoration(
-                            color: Color(0xFFFEF2F2),
-                            shape: BoxShape.circle,
+            body: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: _buildSectionToggle(),
+                ),
+                Expanded(
+                  child: Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Card(
+                        elevation: 2,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: const BoxDecoration(
+                                  color: Color(0xFFFEF2F2),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(Icons.lock_rounded, size: 48, color: Color(0xFFDC2626)),
+                              ),
+                              const SizedBox(height: 16),
+                              const Text(
+                                'Admin Access Restricted',
+                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text(
+                                'Only clinic administrators have the right to view Accounts & Revenue analytics. Staff accounts can switch above to Advance & Balance.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
+                              ),
+                              const SizedBox(height: 20),
+                              ElevatedButton.icon(
+                                icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
+                                label: const Text('Switch to Admin Mode'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.primaryTeal,
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                ),
+                                onPressed: () async {
+                                  final granted = await promptAdminPassword(context);
+                                  if (granted) {
+                                    await widget.storage.setUserRole('admin');
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('👑 Admin mode unlocked successfully'),
+                                          backgroundColor: Color(0xFF0F766E),
+                                          duration: Duration(seconds: 2),
+                                        ),
+                                      );
+                                    }
+                                    setState(() {});
+                                  } else {
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        const SnackBar(
+                                          content: Text('Access Denied: Incorrect admin password'),
+                                          backgroundColor: Color(0xFFDC2626),
+                                          duration: Duration(seconds: 2),
+                                        ),
+                                      );
+                                    }
+                                  }
+                                },
+                              ),
+                            ],
                           ),
-                          child: const Icon(Icons.lock_rounded, size: 48, color: Color(0xFFDC2626)),
                         ),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'Admin Access Restricted',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Only clinic administrators have the right to view Accounts & Revenue analytics. Staff accounts are restricted from accessing financial data.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 13, color: Color(0xFF64748B), height: 1.4),
-                        ),
-                        const SizedBox(height: 20),
-                        ElevatedButton.icon(
-                          icon: const Icon(Icons.admin_panel_settings_rounded, size: 18),
-                          label: const Text('Switch to Admin Mode'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.primaryTeal,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          onPressed: () async {
-                            final granted = await promptAdminPassword(context);
-                            if (granted) {
-                              await widget.storage.setUserRole('admin');
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('👑 Admin mode unlocked successfully'),
-                                    backgroundColor: Color(0xFF0F766E),
-                                    duration: Duration(seconds: 2),
-                                  ),
-                                );
-                              }
-                              setState(() {});
-                            } else {
-                              if (context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Access Denied: Incorrect admin password'),
-                                    backgroundColor: Color(0xFFDC2626),
-                                    duration: Duration(seconds: 2),
-                                  ),
-                                );
-                              }
-                            }
-                          },
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
           );
         }
@@ -188,6 +287,8 @@ class _AccountsScreenState extends State<AccountsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _buildSectionToggle(),
+                const SizedBox(height: 14),
                 // 4 Core Financial Metrics Grid
                 GridView.count(
                   crossAxisCount: 2,

@@ -20,6 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const pillPendingCount = document.getElementById('pillPendingCount');
     const pillInvoicedCount = document.getElementById('pillInvoicedCount');
     const pillCompletedCount = document.getElementById('pillCompletedCount');
+    const pillAllVisitsCount = document.getElementById('pillAllVisitsCount');
     const docDatePickerInput = document.getElementById('docDatePickerInput');
     const docClearDateBtn = document.getElementById('docClearDateBtn');
     const docFilterDoctorSelect = document.getElementById('docFilterDoctorSelect');
@@ -161,9 +162,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 const st = normalizeVisitStatus(v);
                 if (st === 'Removed') return;
                 if (st === 'Completed') completedTotal++;
-                const rawSort = v.appointmentDate || v.date || v.timestamp || p.latestVisit || '';
-                const ymd = C.normalizeYmd(v.appointmentDate || v.date || v.timestamp || p.latestVisit) || '';
-                const sortTs = C.sortableDateTimeKey(v.timestamp || v.date || v.appointmentDate || p.latestVisit || '');
+                const rawSort = v.appointmentDate || v.date || v.timestamp || v.lastVisitDate || p.latestVisit || '';
+                const ymd = C.normalizeYmd(v.appointmentDate || v.date || v.timestamp || v.lastVisitDate || p.latestVisit) || '';
+                const sortTs = C.sortableDateTimeKey(v.timestamp || v.date || v.appointmentDate || v.lastVisitDate || p.latestVisit || '');
                 items.push({
                     patient: p,
                     visit: v,
@@ -251,6 +252,18 @@ document.addEventListener('DOMContentLoaded', () => {
         if (pillPendingCount) pillPendingCount.textContent = pending;
         if (pillInvoicedCount) pillInvoicedCount.textContent = invoiced;
         if (pillCompletedCount) pillCompletedCount.textContent = completed;
+        if (pillAllVisitsCount) pillAllVisitsCount.textContent = items.length;
+    }
+
+    function updateScopedPillCounts(scopedItems) {
+        const pending = scopedItems.filter(i => i.status === 'Pending').length;
+        const invoiced = scopedItems.filter(i => i.status === 'Invoice Generated').length;
+        const completed = scopedItems.filter(i => i.status === 'Completed').length;
+        if (pillAllCount) pillAllCount.textContent = pending + invoiced;
+        if (pillPendingCount) pillPendingCount.textContent = pending;
+        if (pillInvoicedCount) pillInvoicedCount.textContent = invoiced;
+        if (pillCompletedCount) pillCompletedCount.textContent = completed;
+        if (pillAllVisitsCount) pillAllVisitsCount.textContent = scopedItems.length;
     }
 
     function getStatusBadgeHtml(status) {
@@ -306,16 +319,13 @@ document.addEventListener('DOMContentLoaded', () => {
         yestDate.setDate(yestDate.getDate() - 1);
         const yesterdayYmd = getLocalYmd(yestDate);
 
-        const filtered = queueItems.filter(item => {
-            if (activeStatusFilter === 'all' && item.status === 'Completed') return false;
-            if (activeStatusFilter === 'pending' && item.status !== 'Pending') return false;
-            if (activeStatusFilter === 'invoiced' && item.status !== 'Invoice Generated') return false;
-            if (activeStatusFilter === 'completed' && item.status !== 'Completed') return false;
-
-            if (activeDateMode === 'today' && item.visitDateYmd !== todayYmd) return false;
-            if (activeDateMode === 'tomorrow' && item.visitDateYmd !== tomorrowYmd) return false;
-            if (activeDateMode === 'yesterday' && item.visitDateYmd !== yesterdayYmd) return false;
-            if (activeDateMode === 'custom' && activeCustomDate && item.visitDateYmd !== activeCustomDate) return false;
+        const normalizedCustomDate = C.normalizeYmd(activeCustomDate);
+        const dateAndDoctorScoped = queueItems.filter(item => {
+            const entryYmd = item.visitDateYmd || C.normalizeYmd(item.visit.appointmentDate || item.visit.date || item.visit.timestamp || item.patient.latestVisit) || '';
+            if (activeDateMode === 'today' && entryYmd !== todayYmd) return false;
+            if (activeDateMode === 'tomorrow' && entryYmd !== tomorrowYmd) return false;
+            if (activeDateMode === 'yesterday' && entryYmd !== yesterdayYmd) return false;
+            if (activeDateMode === 'custom' && normalizedCustomDate && entryYmd !== normalizedCustomDate) return false;
 
             if (activeDoctorFilter !== 'all') {
                 const entryDoc = C.cleanDoctor(item.visit.doctorConsulted || item.patient.doctorConsulted).toLowerCase();
@@ -348,8 +358,27 @@ document.addEventListener('DOMContentLoaded', () => {
                 (qDigits.length >= 3 && (phoneDigits.includes(qDigits) || qDigits.includes(phoneDigits)));
         });
 
+        updateScopedPillCounts(dateAndDoctorScoped);
+
+        const isPastDateFilter = activeDateMode === 'yesterday' || (activeDateMode === 'custom' && normalizedCustomDate && normalizedCustomDate < todayYmd);
+        const autoIncludeCompletedForDate = activeStatusFilter === 'all' && isPastDateFilter;
+
+        const filtered = dateAndDoctorScoped.filter(item => {
+            if (activeStatusFilter === 'all-visits') return true;
+            if (activeStatusFilter === 'all') {
+                if (autoIncludeCompletedForDate) return true;
+                return item.status !== 'Completed';
+            }
+            if (activeStatusFilter === 'pending') return item.status === 'Pending';
+            if (activeStatusFilter === 'invoiced') return item.status === 'Invoice Generated';
+            if (activeStatusFilter === 'completed') return item.status === 'Completed';
+            return true;
+        });
+
         if (resultsCounter) {
-            const labelWord = activeStatusFilter === 'completed' ? 'completed' : 'active';
+            const labelWord = activeStatusFilter === 'completed'
+                ? 'completed'
+                : (activeStatusFilter === 'all-visits' || autoIncludeCompletedForDate ? 'total' : 'active');
             resultsCounter.textContent = `Showing ${filtered.length} ${labelWord} patient${filtered.length === 1 ? '' : 's'}`;
         }
 
@@ -579,10 +608,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const advRaw = docAdvancePayment ? docAdvancePayment.value.trim() : '';
         const isPendingMode = Boolean(docPaymentMode && String(docPaymentMode.value).toLowerCase().includes('pending'));
+        const parsedAdv = C.roundMoney(Math.max(0, parseFloat(advRaw) || 0));
         let advAmt = 0;
         let balAmt = 0;
-        if (advRaw !== '' || isPendingMode) {
-            advAmt = C.roundMoney(Math.max(0, parseFloat(advRaw) || 0));
+        if (parsedAdv > 0 || isPendingMode) {
+            advAmt = parsedAdv;
             balAmt = C.roundMoney(Math.max(0, total - advAmt));
         }
         if (docBalanceRemaining) docBalanceRemaining.value = balAmt.toFixed(2);
@@ -804,12 +834,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (docTreatmentDropdown) docTreatmentDropdown.style.display = 'none';
 
-        if (docConsultationCharge) docConsultationCharge.value = C.parseNum(v.consultationCharge) > 0 ? C.parseNum(v.consultationCharge) : '';
-        if (docTreatmentCharge) docTreatmentCharge.value = C.parseNum(v.treatmentCharge) > 0 ? C.parseNum(v.treatmentCharge) : '';
-        if (docTreatmentNos) docTreatmentNos.value = v.treatmentNos || 1;
-        if (docXrayCharge) docXrayCharge.value = C.parseNum(v.xrayCharge) > 0 ? C.parseNum(v.xrayCharge) : '';
-        if (docPharmacyCharge) docPharmacyCharge.value = C.parseNum(v.pharmacyCharge) > 0 ? C.parseNum(v.pharmacyCharge) : '';
-        const rawMode = (v.paymentMode || 'UPI / Online').trim();
+        const resolvedModalInv = C.resolveInvoicePaymentDetails(v, p) || v;
+        const cChargePrefill = C.parseNum(v.consultationCharge) || C.parseNum(resolvedModalInv.consultationCharge);
+        const tChargePrefill = C.parseNum(v.treatmentCharge) || C.parseNum(resolvedModalInv.treatmentCharge);
+        const xChargePrefill = C.parseNum(v.xrayCharge) || C.parseNum(resolvedModalInv.xrayCharge);
+        const pChargePrefill = C.parseNum(v.pharmacyCharge) || C.parseNum(resolvedModalInv.pharmacyCharge);
+        const advPrefill = C.parseNum(v.advancePayment) || C.parseNum(resolvedModalInv.advancePayment);
+
+        if (docConsultationCharge) docConsultationCharge.value = cChargePrefill > 0 ? cChargePrefill : '';
+        if (docTreatmentCharge) docTreatmentCharge.value = tChargePrefill > 0 ? tChargePrefill : '';
+        if (docTreatmentNos) docTreatmentNos.value = v.treatmentNos || resolvedModalInv.treatmentNos || 1;
+        if (docXrayCharge) docXrayCharge.value = xChargePrefill > 0 ? xChargePrefill : '';
+        if (docPharmacyCharge) docPharmacyCharge.value = pChargePrefill > 0 ? pChargePrefill : '';
+        const rawMode = (resolvedModalInv.paymentMode || v.paymentMode || 'UPI / Online').trim();
         const standardModes = ['Cash', 'UPI / Online', 'Card', 'Pending'];
         if (docPaymentMode) {
             if (standardModes.includes(rawMode)) {
@@ -822,8 +859,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (docPaymentModeCustom) docPaymentModeCustom.value = rawMode;
             }
         }
-        if (docAdvancePayment) docAdvancePayment.value = C.parseNum(v.advancePayment) > 0 ? C.parseNum(v.advancePayment) : '';
-        if (docBillingNotes) docBillingNotes.value = v.notes || '';
+        if (docAdvancePayment) docAdvancePayment.value = advPrefill > 0 ? advPrefill : '';
+        if (docBillingNotes) docBillingNotes.value = v.notes || resolvedModalInv.notes || '';
 
         if (docCustomChargesList) {
             docCustomChargesList.innerHTML = '';
@@ -887,12 +924,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 const xAmt = C.roundMoney(Math.max(0, parseFloat(docXrayCharge?.value || 0) || 0));
                 const pAmt = C.roundMoney(Math.max(0, parseFloat(docPharmacyCharge?.value || 0) || 0));
                 const customs = getCustomChargesData();
-                const dateStr = v.date || C.normalizeYmd(v.timestamp) || C.localDateYmd();
+                const resolvedExisting = C.resolveInvoicePaymentDetails(v, p);
+                const dateStr = C.normalizeYmd(v.date || v.timestamp) || C.localDateYmd();
                 const apptDateStr = C.normalizeYmd(v.appointmentDate || v.date || v.timestamp) || dateStr;
                 const datePrefix = dateStr.replace(/-/g, '');
                 const invNo = (v.invoiceNo && !String(v.invoiceNo).toLowerCase().includes('sheet'))
                     ? v.invoiceNo
-                    : `INV-${datePrefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+                    : (resolvedExisting && resolvedExisting.invoiceNo && !String(resolvedExisting.invoiceNo).toLowerCase().includes('sheet')
+                        ? resolvedExisting.invoiceNo
+                        : `INV-${datePrefix}-${Math.floor(1000 + Math.random() * 9000)}`);
 
                 const nextStatus = activeEntry.status === 'Completed' ? 'Completed' : 'Invoice Generated';
 
@@ -1164,20 +1204,23 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     if (docDatePickerInput) {
-        docDatePickerInput.addEventListener('change', () => {
-            activeCustomDate = docDatePickerInput.value || '';
+        const handleDatePickerUpdate = () => {
+            activeCustomDate = C.normalizeYmd(docDatePickerInput.value || '') || (docDatePickerInput.value || '').trim();
             if (activeCustomDate) {
                 activeDateMode = 'custom';
                 document.querySelectorAll('.doc-date-pill[data-date-mode]').forEach(b => b.classList.remove('active'));
                 if (docClearDateBtn) docClearDateBtn.style.display = 'inline-flex';
             } else {
                 activeDateMode = 'all';
+                document.querySelectorAll('.doc-date-pill[data-date-mode]').forEach(b => b.classList.remove('active'));
                 const allBtn = document.querySelector('.doc-date-pill[data-date-mode="all"]');
                 if (allBtn) allBtn.classList.add('active');
                 if (docClearDateBtn) docClearDateBtn.style.display = 'none';
             }
             renderQueueList();
-        });
+        };
+        docDatePickerInput.addEventListener('change', handleDatePickerUpdate);
+        docDatePickerInput.addEventListener('input', handleDatePickerUpdate);
     }
 
     if (docClearDateBtn && docDatePickerInput) {

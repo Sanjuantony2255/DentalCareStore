@@ -215,10 +215,18 @@ class Invoice {
     final advancePayment = parseNum(json['advancePayment'] ?? json['advancePaid'] ?? json['advance']);
     final rawBalance = json['balanceRemaining'] ?? json['balanceDue'] ?? json['balance'];
     final resolvedTotal = totalAmount > 0 ? totalAmount : (consultationCharge + xrayCharge + pharmacyCharge + tCharge);
-    final balanceRemaining = rawBalance != null
-        ? parseNum(rawBalance)
-        : (advancePayment > 0 ? (resolvedTotal - advancePayment).clamp(0.0, double.infinity) : 0.0);
     final paymentMode = (json['paymentMode'] ?? json['payment'] ?? 'Cash').toString();
+    final isPendingMode = paymentMode.toLowerCase().contains('pending');
+    final parsedBal = rawBalance != null ? parseNum(rawBalance) : -1.0;
+    double balanceRemaining = 0.0;
+    if (resolvedTotal > 0 && advancePayment >= resolvedTotal) {
+      balanceRemaining = 0.0;
+    } else if (advancePayment > 0 || isPendingMode) {
+      final expectedBal = (resolvedTotal - advancePayment).clamp(0.0, double.infinity);
+      balanceRemaining = parsedBal > 0 ? parsedBal.clamp(0.0, expectedBal) : expectedBal;
+    } else {
+      balanceRemaining = parsedBal > 0 ? parsedBal : 0.0;
+    }
     final notes = (json['notes'] ?? '').toString();
 
     return Invoice(

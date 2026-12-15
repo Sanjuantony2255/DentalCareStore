@@ -371,19 +371,72 @@ class ApiService {
   static String normalizeYmd(String raw) {
     final s = raw.trim();
     if (s.isEmpty) return '';
+
+    // ISO timestamp with explicit Z or timezone offset: convert to local calendar date
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$', caseSensitive: false).hasMatch(s)) {
+      final isoParsed = DateTime.tryParse(s);
+      if (isoParsed != null) {
+        final loc = isoParsed.toLocal();
+        return '${loc.year.toString().padLeft(4, '0')}-${loc.month.toString().padLeft(2, '0')}-${loc.day.toString().padLeft(2, '0')}';
+      }
+    }
+
     final ymdMatch = RegExp(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})').firstMatch(s);
     if (ymdMatch != null) {
-      return '${ymdMatch.group(1)}-${ymdMatch.group(2)!.padLeft(2, '0')}-${ymdMatch.group(3)!.padLeft(2, '0')}';
+      final mm = int.tryParse(ymdMatch.group(2)!) ?? 0;
+      final dd = int.tryParse(ymdMatch.group(3)!) ?? 0;
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+        return '${ymdMatch.group(1)}-${mm.toString().padLeft(2, '0')}-${dd.toString().padLeft(2, '0')}';
+      }
     }
+
+    // DD/MM/YYYY or MM/DD/YYYY (supports Indian DMY & US Google Sheets CSV MDY)
     final dmyMatch = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{4})').firstMatch(s);
     if (dmyMatch != null) {
-      return '${dmyMatch.group(3)}-${dmyMatch.group(2)!.padLeft(2, '0')}-${dmyMatch.group(1)!.padLeft(2, '0')}';
+      final p1 = int.tryParse(dmyMatch.group(1)!) ?? 0;
+      final p2 = int.tryParse(dmyMatch.group(2)!) ?? 0;
+      int day = p1;
+      int month = p2;
+      if (p2 > 12 && p1 >= 1 && p1 <= 12) {
+        month = p1;
+        day = p2;
+      } else if (p1 > 12 && p2 >= 1 && p2 <= 12) {
+        day = p1;
+        month = p2;
+      }
+      if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+        return '${dmyMatch.group(3)}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+      }
     }
+
+    // Text month formats like "15 Dec 2026" or "Dec 15, 2026"
+    const months = <String, int>{
+      'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
+      'jul': 7, 'aug': 8, 'sep': 9, 'oct': 10, 'nov': 11, 'dec': 12,
+    };
+    final dMonY = RegExp(r'(\d{1,2})\s+([A-Za-z]{3,})\s*,?\s*(\d{4})').firstMatch(s);
+    if (dMonY != null) {
+      final dd = int.tryParse(dMonY.group(1)!) ?? 0;
+      final mm = months[dMonY.group(2)!.substring(0, 3).toLowerCase()] ?? 0;
+      if (mm >= 1 && dd >= 1 && dd <= 31) {
+        return '${dMonY.group(3)}-${mm.toString().padLeft(2, '0')}-${dd.toString().padLeft(2, '0')}';
+      }
+    }
+    final monDY = RegExp(r'([A-Za-z]{3,})\s+(\d{1,2})\s*,?\s*(\d{4})').firstMatch(s);
+    if (monDY != null) {
+      final mm = months[monDY.group(1)!.substring(0, 3).toLowerCase()] ?? 0;
+      final dd = int.tryParse(monDY.group(2)!) ?? 0;
+      if (mm >= 1 && dd >= 1 && dd <= 31) {
+        return '${monDY.group(3)}-${mm.toString().padLeft(2, '0')}-${dd.toString().padLeft(2, '0')}';
+      }
+    }
+
     final parsed = DateTime.tryParse(s);
     if (parsed != null) {
-      return '${parsed.year.toString().padLeft(4, '0')}-${parsed.month.toString().padLeft(2, '0')}-${parsed.day.toString().padLeft(2, '0')}';
+      final loc = parsed.toLocal();
+      return '${loc.year.toString().padLeft(4, '0')}-${loc.month.toString().padLeft(2, '0')}-${loc.day.toString().padLeft(2, '0')}';
     }
-    return s.split(' ').first;
+    return '';
   }
 
   /// Normalizes date/timestamp strings to sortable 'yyyy-MM-dd HH:mm:ss' for latest-first ordering.
@@ -474,8 +527,7 @@ class ApiService {
 
     final samePhone = (q10.isNotEmpty && a10.isNotEmpty && q10 == a10) ||
         (qDigits.isNotEmpty && aDigits.isNotEmpty && qDigits == aDigits);
-    final sameName = qName.isNotEmpty && aName.isNotEmpty &&
-        (aName == qName || aName.contains(qName) || qName.contains(aName));
+    final sameName = qName.isNotEmpty && aName.isNotEmpty && aName == qName;
 
     if (samePhone && sameName) return true;
     if (samePhone && qName.isEmpty) return true;
@@ -1136,11 +1188,18 @@ class ApiService {
               final advAmt = colAdvance >= 0 ? (double.tryParse(_safeCell(r, colAdvance).replaceAll(RegExp(r'[^0-9.]'), '')) ?? 0.0) : 0.0;
               final rawBalCell = colBalance >= 0 ? _safeCell(r, colBalance).replaceAll(RegExp(r'[^0-9.]'), '') : '';
               final parsedBalCell = rawBalCell.isNotEmpty ? (double.tryParse(rawBalCell) ?? 0.0) : -1.0;
-              final balAmt = (parsedBalCell > 0 || advAmt >= totalAmt || (parsedBalCell == 0 && advAmt <= 0))
-                  ? (parsedBalCell < 0 ? 0.0 : parsedBalCell)
-                  : (advAmt > 0 ? (totalAmt - advAmt).clamp(0.0, double.infinity) : 0.0);
               final chiefComp = colChief >= 0 ? _safeCell(r, colChief) : '';
               final payMode = colPayMode >= 0 && _safeCell(r, colPayMode).isNotEmpty ? _safeCell(r, colPayMode) : 'Cash';
+              final isPendingPayMode = payMode.toLowerCase().contains('pending');
+              double balAmt = 0.0;
+              if (totalAmt > 0 && advAmt >= totalAmt) {
+                balAmt = 0.0;
+              } else if (advAmt > 0 || isPendingPayMode) {
+                final expectedBal = (totalAmt - advAmt).clamp(0.0, double.infinity);
+                balAmt = parsedBalCell > 0 ? parsedBalCell.clamp(0.0, expectedBal) : expectedBal;
+              } else {
+                balAmt = parsedBalCell > 0 ? parsedBalCell : 0.0;
+              }
 
               final normVisitDate = normalizeYmd(timestamp);
               final rawApptCell = colApptDate >= 0 ? normalizeYmd(_safeCell(r, colApptDate)) : '';

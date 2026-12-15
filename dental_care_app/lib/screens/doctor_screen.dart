@@ -61,8 +61,28 @@ class _DoctorScreenState extends State<DoctorScreen> {
     return ApiService.normalizeYmd(raw);
   }
 
-  String _effectiveApptDate(VisitRecord v) {
+  String _effectiveApptDate(VisitRecord v, {Patient? patient}) {
+    final cand1 = _extractYmd(v.appointmentDate);
+    if (cand1.isNotEmpty) return v.appointmentDate.trim();
+    final cand2 = _extractYmd(v.date);
+    if (cand2.isNotEmpty) return v.date.trim();
+    final cand3 = _extractYmd(v.timestamp);
+    if (cand3.isNotEmpty) return v.timestamp.trim();
+    if (patient != null) {
+      final cand4 = _extractYmd(patient.registrationDate);
+      if (cand4.isNotEmpty) return patient.registrationDate.trim();
+    }
     return v.appointmentDate.trim().isNotEmpty ? v.appointmentDate.trim() : v.date.trim();
+  }
+
+  String _entryYmd(_DoctorQueueEntry entry) {
+    final c1 = _extractYmd(entry.visit.appointmentDate);
+    if (c1.isNotEmpty) return c1;
+    final c2 = _extractYmd(entry.visit.date);
+    if (c2.isNotEmpty) return c2;
+    final c3 = _extractYmd(entry.visit.timestamp);
+    if (c3.isNotEmpty) return c3;
+    return _extractYmd(entry.patient.registrationDate);
   }
 
   String _cleanDoctorLabel(String raw) {
@@ -117,8 +137,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
     }
 
     entries.sort((a, b) {
-      final dateA = _extractYmd(_effectiveApptDate(a.visit));
-      final dateB = _extractYmd(_effectiveApptDate(b.visit));
+      final dateA = _entryYmd(a);
+      final dateB = _entryYmd(b);
       final dateCmp = dateB.compareTo(dateA);
       if (dateCmp != 0) return dateCmp;
       final rCmp = statusRank(a.visit.status).compareTo(statusRank(b.visit.status));
@@ -385,14 +405,8 @@ class _DoctorScreenState extends State<DoctorScreen> {
     }
 
     final q = _searchCtrl.text.trim().toLowerCase();
-    final filtered = allEntries.where((entry) {
-      if (_statusFilter == 'All') {
-        if (entry.visit.status == 'Completed') return false;
-      } else if (entry.visit.status != _statusFilter) {
-        return false;
-      }
-
-      final entryYmd = _extractYmd(_effectiveApptDate(entry.visit));
+    final dateAndDoctorScoped = allEntries.where((entry) {
+      final entryYmd = _entryYmd(entry);
       if (_dateMode == 'Today' && entryYmd != todayYmd) return false;
       if (_dateMode == 'Tomorrow' && entryYmd != tomorrowYmd) return false;
       if (_dateMode == 'Yesterday' && entryYmd != yesterdayYmd) return false;
@@ -422,10 +436,27 @@ class _DoctorScreenState extends State<DoctorScreen> {
       return hay.contains(q);
     }).toList();
 
+    final scopedPendingCount = dateAndDoctorScoped.where((e) => e.visit.status == 'Pending').length;
+    final scopedInvoicedCount = dateAndDoctorScoped.where((e) => e.visit.status == 'Invoice Generated').length;
+    final scopedCompletedCount = dateAndDoctorScoped.where((e) => e.visit.status == 'Completed').length;
+    final scopedActiveCount = scopedPendingCount + scopedInvoicedCount;
+    final isPastDateSelected = _dateMode == 'Yesterday' ||
+        (_dateMode == 'Custom' && customYmd.isNotEmpty && customYmd.compareTo(todayYmd) < 0);
+    final autoIncludeCompletedForDate = _statusFilter == 'All' && isPastDateSelected;
+
+    final filtered = dateAndDoctorScoped.where((entry) {
+      if (_statusFilter == 'All Visits') return true;
+      if (_statusFilter == 'All') {
+        if (autoIncludeCompletedForDate) return true;
+        return entry.visit.status != 'Completed';
+      }
+      return entry.visit.status == _statusFilter;
+    }).toList();
+
     // Group by Appointment Date
     final dateGroups = <String, List<_DoctorQueueEntry>>{};
     for (final entry in filtered) {
-      final ymd = _extractYmd(_effectiveApptDate(entry.visit));
+      final ymd = _entryYmd(entry);
       dateGroups.putIfAbsent(ymd, () => []).add(entry);
     }
 
@@ -617,11 +648,18 @@ class _DoctorScreenState extends State<DoctorScreen> {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
-              children: ['All', 'Pending', 'Invoice Generated', 'Completed'].map((status) {
+              children: ['All', 'Pending', 'Invoice Generated', 'Completed', 'All Visits'].map((status) {
                 final selected = _statusFilter == status;
+                final compLabelCount = _dateMode == 'All Dates' ? completedCount : scopedCompletedCount;
                 final labelText = status == 'All'
-                    ? 'All Active'
-                    : (status == 'Invoice Generated' ? 'Invoiced' : (status == 'Completed' ? 'Completed ($completedCount)' : status));
+                    ? 'All Active ($scopedActiveCount)'
+                    : (status == 'Invoice Generated'
+                        ? 'Invoiced ($scopedInvoicedCount)'
+                        : (status == 'Pending'
+                            ? 'Pending ($scopedPendingCount)'
+                            : (status == 'Completed'
+                                ? 'Completed ($compLabelCount)'
+                                : 'All Visits (${dateAndDoctorScoped.length})')));
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: FilterChip(
@@ -1079,10 +1117,10 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
       _parseNum(_consultCtrl) + _treatmentCharge + _parseNum(_xrayCtrl) + _parseNum(_pharmacyCtrl) + _customTotal;
 
   double get _balanceRemaining {
-    final advRaw = _advanceCtrl.text.trim();
+    final adv = _parseNum(_advanceCtrl);
     final isPendingMode = _paymentMode.toLowerCase().contains('pending');
-    if (advRaw.isNotEmpty || isPendingMode) {
-      return max(0.0, _totalAmount - _parseNum(_advanceCtrl));
+    if (adv > 0 || isPendingMode) {
+      return max(0.0, _totalAmount - adv);
     }
     return 0.0;
   }
@@ -1692,6 +1730,17 @@ class _DoctorTreatmentDialogState extends State<_DoctorTreatmentDialog> {
                         Text(
                           '₹${_totalAmount.toStringAsFixed(2)}',
                           style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppTheme.primaryDark),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text('Advance Paid', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        Text(
+                          '₹${_parseNum(_advanceCtrl).toStringAsFixed(2)}',
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: Color(0xFF0F766E)),
                         ),
                       ],
                     ),

@@ -269,7 +269,9 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
         final cleanIId = InvoiceReceiptDialog.cleanBillNo(i.id).toLowerCase();
         return cleanIId == cleanVId || i.id.toLowerCase() == v.invoiceId.toLowerCase();
       });
-      if (found.isNotEmpty) return _enrichInvoiceWithPatient(found.first, p);
+      if (found.isNotEmpty) {
+        return widget.storage.resolveInvoiceWithStoredData(_enrichInvoiceWithPatient(found.first, p), patient: p);
+      }
     }
 
     final match = widget.storage.invoices.where((i) {
@@ -280,7 +282,9 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
       final amtMatch = (i.totalAmount - v.amount).abs() < 1.0;
       return dateMatch && amtMatch;
     });
-    if (match.isNotEmpty) return _enrichInvoiceWithPatient(match.first, p);
+    if (match.isNotEmpty) {
+      return widget.storage.resolveInvoiceWithStoredData(_enrichInvoiceWithPatient(match.first, p), patient: p);
+    }
 
     final treatmentText = v.notes.isNotEmpty ? v.notes : (p.diseaseHistory.isNotEmpty ? p.diseaseHistory : 'Dental Treatment & Procedure');
     final vConsult = v.consultationCharge;
@@ -291,7 +295,7 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
     final other = vConsult + vXray + vPharm + customSum;
     final tCharge = other >= v.amount ? 0.0 : (v.amount - other);
 
-    return Invoice(
+    return widget.storage.resolveInvoiceWithStoredData(Invoice(
       id: !_isPlaceholderInvId(v.invoiceId)
           ? v.invoiceId
           : 'INV-${v.date.replaceAll('/', '').replaceAll('-', '')}-${((p.name.hashCode.abs() + fallbackIndex) % 900) + 100}',
@@ -310,11 +314,11 @@ class _SearchRecordsScreenState extends State<SearchRecordsScreen> {
       totalAmount: v.amount,
       advancePayment: v.advancePayment,
       balanceRemaining: v.balanceRemaining,
-      paymentMode: 'Cash',
+      paymentMode: v.paymentMode.isNotEmpty ? v.paymentMode : 'Cash',
       notes: v.notes,
       address: p.address,
       opNumber: p.opNumber,
-    );
+    ), patient: p);
   }
 
   void _showInvoiceSelectorSheet(Patient patient, List<Invoice> invoices) {

@@ -172,10 +172,10 @@ void main() {
       expect(storage.patients.length, 1);
       expect(storage.patients.first.opNumber, 'OP-401');
 
-      // 2. Revisit with same phone number and slight name variation
-      final revisitPatient = Patient(
+      // 2. Adding another character to name ("Vishnu K" vs "Vishnu") with same phone is a NEW patient
+      final distinctNamePatient = Patient(
         id: 'PAT-TEMP-999',
-        opNumber: 'OP-DIFF-999', // Even if submitted with different OP
+        opNumber: 'OP-DIFF-999',
         name: 'Vishnu K',
         phone: '8921399906',
         gender: 'Male',
@@ -194,12 +194,37 @@ void main() {
           ),
         ],
       );
+      await storage.savePatient(distinctNamePatient);
+      expect(storage.patients.length, 2);
+
+      // 3. Revisit for exact same patient name & phone preserves the single permanent OP-401
+      final revisitPatient = Patient(
+        id: 'PAT-TEMP-998',
+        opNumber: 'OP-OTHER-998',
+        name: 'Vishnu',
+        phone: '8921399906',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+        registrationDate: '2026-11-19',
+        medicalHistory: 'None',
+        totalVisits: 1,
+        totalBilled: 350.0,
+        visits: [
+          VisitRecord(
+            date: '2026-11-19',
+            doctor: 'Dr. Jeswin Jose BDS (Doctor)',
+            notes: 'Exact revisit',
+            invoiceId: 'INV-2026-111901',
+            amount: 350.0,
+          ),
+        ],
+      );
       await storage.savePatient(revisitPatient);
 
-      // Must NOT create duplicate patient, and must PRESERVE OP-401
-      expect(storage.patients.length, 1);
-      expect(storage.patients.first.opNumber, 'OP-401');
-      expect(storage.patients.first.totalVisits, 2);
+      final vishnu = storage.patients.firstWhere((p) => p.name == 'Vishnu');
+      expect(storage.patients.length, 2);
+      expect(vishnu.opNumber, 'OP-401');
+      expect(vishnu.totalVisits, 2);
     });
 
     test('Search matching finds records by name, normalized phone, and OP number', () async {
@@ -2183,6 +2208,165 @@ void main() {
       expect(find.text('ADVANCE & BALANCE DETAILS'), findsOneWidget);
       expect(find.text('1000.00'), findsOneWidget);
       expect(find.text('1500.00'), findsOneWidget);
+    });
+
+    testWidgets('Name with extra character is new patient, Doctor datewise filters work, Accounts toggles Advance & Balance, and Invoice settlement clears stale balance', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService();
+      await storage.initialize();
+      await storage.clearAllDataLocally();
+      await storage.setUserRole('doctor');
+
+      final now = DateTime.now();
+      final todayYmd = '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+      final yest = now.subtract(const Duration(days: 1));
+      final yestYmd = '${yest.year.toString().padLeft(4, '0')}-${yest.month.toString().padLeft(2, '0')}-${yest.day.toString().padLeft(2, '0')}';
+      final tom = now.add(const Duration(days: 1));
+      final tomYmd = '${tom.year.toString().padLeft(4, '0')}-${tom.month.toString().padLeft(2, '0')}-${tom.day.toString().padLeft(2, '0')}';
+
+      // 1. Date normalization checks (Indian DMY, US Sheet CSV MDY, text month, ISO)
+      expect(ApiService.normalizeYmd('12/15/2026'), '2026-12-15');
+      expect(ApiService.normalizeYmd('15/12/2026'), '2026-12-15');
+      expect(ApiService.normalizeYmd('15 Dec 2026'), '2026-12-15');
+      expect(ApiService.normalizeYmd('Dec 15, 2026'), '2026-12-15');
+
+      // 2. Identity check: adding 1 char to patient name with same phone must be treated as NEW patient
+      final p1 = Patient(
+        id: 'PAT-ID-1',
+        opNumber: 'OP-2612-1001',
+        name: 'Sanju',
+        phone: '9876543210',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: todayYmd,
+        visits: [
+          VisitRecord(
+            visitId: 'VIS-1',
+            date: todayYmd,
+            appointmentDate: todayYmd,
+            timestamp: '$todayYmd 10:00:00',
+            doctor: 'Dr. Jeswin Jose BDS',
+            notes: 'Checkup',
+            invoiceId: '',
+            status: 'Pending',
+            amount: 0.0,
+          ),
+        ],
+      );
+      expect(ApiService.samePatientIdentity(p1, name: 'Sanjuk', phone: '9876543210'), false);
+      expect(ApiService.samePatientIdentity(p1, name: 'Sanju A', phone: '9876543210'), false);
+      expect(ApiService.samePatientIdentity(p1, name: 'Sanju', phone: '9876543210'), true);
+
+      await storage.savePatient(p1);
+      await storage.savePatient(Patient(
+        id: 'PAT-ID-2',
+        opNumber: 'OP-2612-1002',
+        name: 'Sanjuk',
+        phone: '9876543210',
+        gender: 'Male',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: yestYmd,
+        visits: [
+          VisitRecord(
+            visitId: 'VIS-2',
+            date: yestYmd,
+            appointmentDate: yestYmd,
+            timestamp: '$yestYmd 11:00:00',
+            doctor: 'Dr. Jeswin Jose BDS',
+            notes: 'Scaling',
+            treatment: 'SCALING & POLISHING',
+            invoiceId: 'INV-YEST-1',
+            status: 'Completed',
+            amount: 1000.0,
+            advancePayment: 400.0,
+            balanceRemaining: 600.0,
+            paymentMode: 'Cash',
+          ),
+        ],
+      ));
+      await storage.savePatient(Patient(
+        id: 'PAT-ID-3',
+        opNumber: 'OP-2612-1003',
+        name: 'Tomorrow Visitor',
+        phone: '9876543299',
+        gender: 'Female',
+        doctor: 'Dr. Jeswin Jose BDS',
+        registrationDate: tomYmd,
+        visits: [
+          VisitRecord(
+            visitId: 'VIS-3',
+            date: tomYmd,
+            appointmentDate: tomYmd,
+            timestamp: '$tomYmd 09:30:00',
+            doctor: 'Dr. Jeswin Jose BDS',
+            notes: 'Root Canal',
+            invoiceId: '',
+            status: 'Pending',
+            amount: 0.0,
+          ),
+        ],
+      ));
+
+      expect(storage.patients.length, 3);
+
+      // 3. DoctorScreen datewise filtering: Today vs Yesterday (Completed auto-shown!) vs Tomorrow
+      tester.view.physicalSize = const Size(800, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: DoctorScreen(storage: storage))));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sanju'), findsOneWidget);
+      expect(find.text('Tomorrow Visitor'), findsNothing);
+      expect(find.text('Sanjuk'), findsNothing);
+
+      await tester.tap(find.text('Yesterday'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sanjuk'), findsOneWidget);
+      expect(find.text('Sanju'), findsNothing);
+
+      await tester.tap(find.text('Tomorrow'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tomorrow Visitor'), findsOneWidget);
+      expect(find.text('Sanju'), findsNothing);
+
+      // 4. Invoice update from Advance 400 / Bal 600 -> Advance 1000 / Bal 0 must NOT retain stale 600 balance
+      await storage.saveInvoice(
+        Invoice(
+          id: 'INV-YEST-1',
+          patientName: 'Sanjuk',
+          phone: '9876543210',
+          doctor: 'Dr. Jeswin Jose BDS',
+          date: yestYmd,
+          opNumber: 'OP-2612-1002',
+          treatmentCharge: 1000.0,
+          treatment: 'SCALING & POLISHING',
+          totalAmount: 1000.0,
+          advancePayment: 1000.0,
+          balanceRemaining: 0.0,
+          paymentMode: 'UPI / Online',
+        ),
+        visitId: 'VIS-2',
+        visitStatus: 'Completed',
+        visitDate: yestYmd,
+      );
+      final settled = storage.resolveInvoiceWithStoredData(storage.invoices.first);
+      expect(settled.advancePayment, 1000.0);
+      expect(settled.balanceRemaining, 0.0);
+
+      // 5. AccountsScreen shows Registration-style toggle with Advance & Balance page option
+      await tester.pumpWidget(MaterialApp(home: AccountsScreen(storage: storage)));
+      await tester.pumpAndSettle();
+      expect(find.text('📊 Accounts & Revenue'), findsOneWidget);
+      expect(find.text('💰 Advance & Balance'), findsOneWidget);
+      await tester.tap(find.text('💰 Advance & Balance'));
+      await tester.pumpAndSettle();
+      expect(find.text('Total Advance Paid'), findsOneWidget);
+      expect(find.text('Total Balance Due'), findsOneWidget);
     });
   });
 }

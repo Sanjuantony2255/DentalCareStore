@@ -1083,7 +1083,7 @@ document.addEventListener('DOMContentLoaded', () => {
                (isCurrentProfile && currentPatientVisits.length === 1 ? currentPatientVisits[0] : null))
             : null;
 
-        const merged = C.resolveInvoicePaymentDetails({
+        const baseInv = {
             ...(matchedVisit || {}),
             ...(richInv || {}),
             ...inv,
@@ -1091,11 +1091,10 @@ document.addEventListener('DOMContentLoaded', () => {
             consultationCharge: C.parseNum(inv.consultationCharge) || (richInv ? C.parseNum(richInv.consultationCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.consultationCharge) : 0),
             xrayCharge: C.parseNum(inv.xrayCharge) || (richInv ? C.parseNum(richInv.xrayCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.xrayCharge) : 0),
             pharmacyCharge: C.parseNum(inv.pharmacyCharge) || (richInv ? C.parseNum(richInv.pharmacyCharge) : 0) || (matchedVisit ? C.parseNum(matchedVisit.pharmacyCharge) : 0),
-            advancePayment: C.parseNum(inv.advancePayment) || (richInv ? C.parseNum(richInv.advancePayment) : 0) || (matchedVisit ? C.parseNum(matchedVisit.advancePayment) : 0),
-            balanceRemaining: C.parseNum(inv.balanceRemaining) || (richInv ? C.parseNum(richInv.balanceRemaining) : 0) || (matchedVisit ? C.parseNum(matchedVisit.balanceRemaining) : 0),
             customCharges: (Array.isArray(inv.customCharges) && inv.customCharges.length) ? inv.customCharges : ((richInv && richInv.customCharges) || (matchedVisit && matchedVisit.customCharges) || []),
             treatment: inv.treatment || (richInv && richInv.treatment) || (matchedVisit && (matchedVisit.treatment || matchedVisit.diseaseHistory)) || ''
-        }, isCurrentProfile ? currentPatientProfile : null);
+        };
+        const merged = C.resolveInvoicePaymentDetails(baseInv, isCurrentProfile ? currentPatientProfile : null);
 
         currentSelectedInvoice = merged;
         populateAndOpenViewModal(merged);
@@ -1261,10 +1260,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const advRaw = createInvAdvancePayment ? createInvAdvancePayment.value.trim() : '';
         const isPendingMode = Boolean(createInvPaymentMode && String(createInvPaymentMode.value).toLowerCase().includes('pending'));
+        const parsedAdv = C.roundMoney(Math.max(0, parseFloat(advRaw) || 0));
         let advAmt = 0;
         let balAmt = 0;
-        if (advRaw !== '' || isPendingMode) {
-            advAmt = C.roundMoney(Math.max(0, parseFloat(advRaw) || 0));
+        if (parsedAdv > 0 || isPendingMode) {
+            advAmt = parsedAdv;
             balAmt = C.roundMoney(Math.max(0, tot - advAmt));
         }
         if (createInvBalanceRemaining) createInvBalanceRemaining.value = balAmt.toFixed(2);

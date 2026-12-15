@@ -413,20 +413,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 (phoneDigits.length >= 6 && cDigits.length >= 6 && (cDigits === phoneDigits || cDigits.endsWith(phoneDigits) || phoneDigits.endsWith(cDigits)))
             );
             const exactName = Boolean(nameVal && cName && cName === nameVal);
-            const partialName = Boolean(nameVal.length >= 2 && cName && (cName.includes(nameVal) || nameVal.includes(cName)));
             const opKey = C.normalizeOpKey(opVal);
             const cOpKey = C.normalizeOpKey(cOp);
             const opMatches = Boolean(opVal && cOp && (cOp.toLowerCase() === opVal || (opKey.length >= 2 && cOpKey === opKey)));
 
             let score = 0;
             if (requireNameAndPhone) {
-                if (!(phoneMatches && (exactName || partialName))) continue;
-                score = exactName ? 100 : 50;
+                if (!(phoneMatches && exactName)) continue;
+                score = 100;
             } else {
-                if (opMatches) score = 120;
+                if (opMatches && (!nameVal || !cName || exactName)) score = 120;
                 else if (phoneMatches && exactName) score = 100;
-                else if (phoneMatches && partialName) score = 70;
-                else if (phoneMatches && nameVal.length < 2) score = 40;
+                else if (phoneMatches && !nameVal) score = 40;
                 else continue;
             }
 
@@ -560,6 +558,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 requireNameAndPhone: !opOnlyLookup,
                 forceCloud: true
             });
+
+            if (match && !opOnlyLookup && rawName) {
+                const normQueryName = normalizePersonName(rawName);
+                const normMatchedName = normalizePersonName(match.fullName || match.patientName || match.name);
+                if (normMatchedName && normMatchedName !== normQueryName) {
+                    clearAlreadyRegisteredValidation();
+                    setCheckPatientStatus('ℹ️ New patient — no exact matching record found for this full Name & Phone Number.', 'not-found');
+                    showToast('New Patient', 'Different patient name detected — treated as a new patient.', 'info');
+                    return;
+                }
+            }
 
             if (match) {
                 setRegistrationMode('revisit');

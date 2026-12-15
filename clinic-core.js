@@ -165,18 +165,49 @@
 
     function normalizeYmd(val) {
         if (!val) return '';
+        if (val instanceof Date && !isNaN(val.getTime())) {
+            return localDateYmd(val);
+        }
         const s = String(val).trim();
         if (!s) return '';
-        // YYYY-MM-DD at start
+
+        // ISO timestamp with explicit Z or timezone offset: convert to local calendar date
+        if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/i.test(s)) {
+            const isoParsed = new Date(s);
+            if (!isNaN(isoParsed.getTime())) {
+                return localDateYmd(isoParsed);
+            }
+        }
+
+        // YYYY-MM-DD or YYYY/MM/DD at start
         let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
         if (m) {
-            return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+            const mm = parseInt(m[2], 10);
+            const dd = parseInt(m[3], 10);
+            if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+                return `${m[1]}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+            }
         }
-        // DD/MM/YYYY or DD-MM-YYYY
+
+        // DD/MM/YYYY or MM/DD/YYYY (supports both Indian DMY and US Sheet CSV MDY)
         m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
         if (m) {
-            return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+            const p1 = parseInt(m[1], 10);
+            const p2 = parseInt(m[2], 10);
+            let day = p1;
+            let month = p2;
+            if (p2 > 12 && p1 >= 1 && p1 <= 12) {
+                month = p1;
+                day = p2;
+            } else if (p1 > 12 && p2 >= 1 && p2 <= 12) {
+                day = p1;
+                month = p2;
+            }
+            if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+                return `${m[3]}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            }
         }
+
         const parsed = new Date(s);
         if (!isNaN(parsed.getTime())) {
             return localDateYmd(parsed);
@@ -389,7 +420,7 @@
         const bName = String(b.fullName || b.patientName || b.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
         if (a10 && b10 && a10 === b10) {
-            if (!aName || !bName || aName === bName || aName.includes(bName) || bName.includes(aName)) {
+            if (!aName || !bName || aName === bName) {
                 return true;
             }
         }
@@ -437,9 +468,19 @@
             ? roundMoney(Math.max(0, parseNum(rawBal)))
             : NaN;
         const isPendingMode = String(inv.paymentMode || '').toLowerCase().includes('pending');
-        const balanceRemaining = (!isNaN(parsedBal) && (parsedBal > 0 || advancePayment >= total || (advancePayment === 0 && !isPendingMode)))
-            ? parsedBal
-            : ((advancePayment > 0 || isPendingMode) ? roundMoney(Math.max(0, total - advancePayment)) : 0);
+        let balanceRemaining = 0;
+        if (total > 0 && advancePayment >= total) {
+            balanceRemaining = 0;
+        } else if (advancePayment > 0) {
+            const expectedBal = roundMoney(Math.max(0, total - advancePayment));
+            balanceRemaining = (!isNaN(parsedBal) && parsedBal > 0 && parsedBal <= total + 0.01)
+                ? roundMoney(Math.min(parsedBal, expectedBal))
+                : expectedBal;
+        } else if (isPendingMode) {
+            balanceRemaining = (!isNaN(parsedBal) && parsedBal > 0) ? parsedBal : total;
+        } else {
+            balanceRemaining = (!isNaN(parsedBal) && parsedBal > 0) ? parsedBal : 0;
+        }
 
         const nos = Math.max(1, parseInt(inv.treatmentNos || inv.nos, 10) || 1);
         const rate = roundMoney(parseNum(inv.treatmentRate || inv.rate) || (nos > 0 && tCharge > 0 ? tCharge / nos : tCharge));
@@ -1202,12 +1243,18 @@
                     if (!existingV.driveFileUrl && cleanVisit.driveFileUrl) existingV.driveFileUrl = cleanVisit.driveFileUrl;
                     if (!existingV.opNumber && cleanVisit.opNumber) existingV.opNumber = cleanVisit.opNumber;
                     if (!existingV.appointmentDate && cleanVisit.appointmentDate) existingV.appointmentDate = cleanVisit.appointmentDate;
-                    if (cleanVisit.totalAmount > 0 && !existingV.totalAmount) existingV.totalAmount = cleanVisit.totalAmount;
-                    if (cleanVisit.advancePayment > 0 && !existingV.advancePayment) existingV.advancePayment = cleanVisit.advancePayment;
-                    if (cleanVisit.balanceRemaining > 0 && !existingV.balanceRemaining) existingV.balanceRemaining = cleanVisit.balanceRemaining;
-                    if (existingV.advancePayment > 0 && existingV.advancePayment < existingV.totalAmount && existingV.balanceRemaining <= 0) {
-                        existingV.balanceRemaining = roundMoney(Math.max(0, existingV.totalAmount - existingV.advancePayment));
-                    }
+                if (cleanVisit.totalAmount > 0 && !existingV.totalAmount) existingV.totalAmount = cleanVisit.totalAmount;
+                if (cleanVisit.advancePayment > 0 && !existingV.advancePayment) existingV.advancePayment = cleanVisit.advancePayment;
+                if (cleanVisit.balanceRemaining > 0 && !existingV.balanceRemaining && !(existingV.totalAmount > 0 && existingV.advancePayment >= existingV.totalAmount)) {
+                    existingV.balanceRemaining = cleanVisit.balanceRemaining;
+                }
+                if (existingV.totalAmount > 0 && existingV.advancePayment >= existingV.totalAmount) {
+                    existingV.balanceRemaining = 0;
+                } else if (existingV.advancePayment > 0 && existingV.balanceRemaining <= 0) {
+                    existingV.balanceRemaining = roundMoney(Math.max(0, existingV.totalAmount - existingV.advancePayment));
+                } else if (String(existingV.paymentMode || '').toLowerCase().includes('pending') && existingV.totalAmount > 0 && existingV.balanceRemaining <= 0) {
+                    existingV.balanceRemaining = roundMoney(Math.max(0, existingV.totalAmount - existingV.advancePayment));
+                }
                 } else {
                     target.visits.push(cleanVisit);
                 }
@@ -1270,8 +1317,17 @@
                 if (norm.driveFileUrl && !existing.driveFileUrl) existing.driveFileUrl = norm.driveFileUrl;
                 if (norm.totalAmount > 0 && existing.totalAmount <= 0) existing.totalAmount = norm.totalAmount;
                 if (norm.advancePayment > 0 && existing.advancePayment <= 0) existing.advancePayment = norm.advancePayment;
-                if (norm.balanceRemaining > 0 && existing.balanceRemaining <= 0) existing.balanceRemaining = norm.balanceRemaining;
+                if (norm.balanceRemaining > 0 && existing.balanceRemaining <= 0 && !(existing.totalAmount > 0 && existing.advancePayment >= existing.totalAmount)) {
+                    existing.balanceRemaining = norm.balanceRemaining;
+                }
                 if (norm.paymentMode && existing.paymentMode === 'Cash' && norm.paymentMode !== 'Cash') existing.paymentMode = norm.paymentMode;
+                if (existing.totalAmount > 0 && existing.advancePayment >= existing.totalAmount) {
+                    existing.balanceRemaining = 0;
+                } else if (existing.advancePayment > 0 && existing.balanceRemaining <= 0) {
+                    existing.balanceRemaining = roundMoney(Math.max(0, existing.totalAmount - existing.advancePayment));
+                } else if (String(existing.paymentMode || '').toLowerCase().includes('pending') && existing.totalAmount > 0 && existing.balanceRemaining <= 0) {
+                    existing.balanceRemaining = roundMoney(Math.max(0, existing.totalAmount - existing.advancePayment));
+                }
                 if (norm.doctorConsulted && existing.doctorConsulted.includes('Attending')) existing.doctorConsulted = norm.doctorConsulted;
                 // Re-reconcile treatmentCharge
                 const other = existing.consultationCharge + existing.xrayCharge + existing.pharmacyCharge +
@@ -1318,10 +1374,17 @@
                     if (v.customCharges && v.customCharges.length > 0 && matchedInv.customCharges.length === 0) matchedInv.customCharges = v.customCharges;
                     if (v.treatment && v.treatment !== 'Dental Treatment & Procedure') matchedInv.treatment = v.treatment;
                     if (v.advancePayment > 0 && matchedInv.advancePayment <= 0) matchedInv.advancePayment = v.advancePayment;
-                    if (v.balanceRemaining > 0 && matchedInv.balanceRemaining <= 0) matchedInv.balanceRemaining = v.balanceRemaining;
+                    if (v.balanceRemaining > 0 && matchedInv.balanceRemaining <= 0 && !(matchedInv.totalAmount > 0 && matchedInv.advancePayment >= matchedInv.totalAmount)) {
+                        matchedInv.balanceRemaining = v.balanceRemaining;
+                    }
                     if (matchedInv.advancePayment > 0 && v.advancePayment <= 0) v.advancePayment = matchedInv.advancePayment;
-                    if (matchedInv.balanceRemaining > 0 && v.balanceRemaining <= 0) v.balanceRemaining = matchedInv.balanceRemaining;
-                    if (matchedInv.advancePayment > 0 && matchedInv.advancePayment < matchedInv.totalAmount && matchedInv.balanceRemaining <= 0) {
+                    if (matchedInv.balanceRemaining > 0 && v.balanceRemaining <= 0 && !(v.totalAmount > 0 && v.advancePayment >= v.totalAmount)) {
+                        v.balanceRemaining = matchedInv.balanceRemaining;
+                    }
+                    if (matchedInv.totalAmount > 0 && matchedInv.advancePayment >= matchedInv.totalAmount) {
+                        matchedInv.balanceRemaining = 0;
+                        v.balanceRemaining = 0;
+                    } else if ((matchedInv.advancePayment > 0 || String(matchedInv.paymentMode || '').toLowerCase().includes('pending')) && matchedInv.balanceRemaining <= 0) {
                         matchedInv.balanceRemaining = roundMoney(Math.max(0, matchedInv.totalAmount - matchedInv.advancePayment));
                         v.balanceRemaining = matchedInv.balanceRemaining;
                     }
@@ -1966,18 +2029,46 @@
                 return (rawTot <= 0 || Math.abs(parseNum(i.totalAmount) - rawTot) < 1.0) && parseNum(i.advancePayment) > 0;
             });
 
+        const overridesList = readJsonStorage(STORAGE_KEYS.paymentDetailsOverrides, []);
+        const matchedOv = overridesList.find(ov => {
+            if (!ov) return false;
+            const ovKey = cleanInvKey(ov.invoiceNo || '');
+            if (validKey && !isPlaceholderInvKey(ovKey)) return ovKey === invKey;
+            const tDate = normalizeYmd(ov.visitDate || '');
+            return samePatientIdentity(ov, {
+                fullName: rawInv.fullName || rawInv.patientName || p.fullName || '',
+                phone: rawInv.phone || p.phone || '',
+                opNumber: rawInv.opNumber || p.opNumber || ''
+            }) && (!rawDate || !tDate || tDate === rawDate) &&
+                (rawTot <= 0 || Math.abs(parseNum(ov.totalAmount) - rawTot) < 1.0);
+        });
+        const isOvRecent = matchedOv && (Date.now() - (parseNum(matchedOv.updatedAt) || 0)) < (30 * 60 * 1000);
+
         const resolvedTotal = parseNum(rawInv.totalAmount) ||
             (richInv ? parseNum(richInv.totalAmount) : 0) ||
             (patInv ? parseNum(patInv.totalAmount) : 0) ||
             (matchedVisit ? parseNum(matchedVisit.totalAmount) : 0);
-        const resolvedAdv = parseNum(rawInv.advancePayment) ||
-            (richInv ? parseNum(richInv.advancePayment) : 0) ||
-            (patInv ? parseNum(patInv.advancePayment) : 0) ||
-            (matchedVisit ? parseNum(matchedVisit.advancePayment) : 0);
-        const resolvedBal = parseNum(rawInv.balanceRemaining) ||
-            (richInv ? parseNum(richInv.balanceRemaining) : 0) ||
-            (patInv ? parseNum(patInv.balanceRemaining) : 0) ||
-            (matchedVisit ? parseNum(matchedVisit.balanceRemaining) : 0);
+
+        // Pick (advancePayment, balanceRemaining) atomically from the highest-priority authoritative source
+        // so an updated invoice (including settling balance to 0) is never polluted by stale values from another copy.
+        const hasPayInfo = (src) => Boolean(src && (parseNum(src.advancePayment) > 0 || parseNum(src.balanceRemaining) > 0 || String(src.paymentMode || '').toLowerCase().includes('pending')));
+        let paySource = rawInv;
+        if (isOvRecent && Math.abs(parseNum(matchedOv.totalAmount) - resolvedTotal) < 1.0) {
+            paySource = matchedOv;
+        } else if (hasPayInfo(rawInv)) {
+            paySource = rawInv;
+        } else if (hasPayInfo(richInv)) {
+            paySource = richInv;
+        } else if (hasPayInfo(patInv)) {
+            paySource = patInv;
+        } else if (hasPayInfo(matchedVisit)) {
+            paySource = matchedVisit;
+        } else if (matchedOv) {
+            paySource = matchedOv;
+        }
+
+        const resolvedAdv = roundMoney(Math.max(0, parseNum(paySource.advancePayment)));
+        const resolvedBal = roundMoney(Math.max(0, parseNum(paySource.balanceRemaining)));
 
         const norm = normalizeInvoiceRecord({
             ...(matchedVisit || {}),
@@ -1990,13 +2081,15 @@
             pharmacyCharge: parseNum(rawInv.pharmacyCharge) || (richInv ? parseNum(richInv.pharmacyCharge) : 0) || (patInv ? parseNum(patInv.pharmacyCharge) : 0) || (matchedVisit ? parseNum(matchedVisit.pharmacyCharge) : 0),
             advancePayment: resolvedAdv,
             balanceRemaining: resolvedBal,
+            paymentMode: paySource.paymentMode || rawInv.paymentMode || (richInv && richInv.paymentMode) || (patInv && patInv.paymentMode) || (matchedVisit && matchedVisit.paymentMode) || 'Cash',
             customCharges: (Array.isArray(rawInv.customCharges) && rawInv.customCharges.length) ? rawInv.customCharges : ((richInv && richInv.customCharges) || (matchedVisit && matchedVisit.customCharges) || []),
             treatment: rawInv.treatment || (richInv && richInv.treatment) || (patInv && patInv.treatment) || (matchedVisit && (matchedVisit.treatment || matchedVisit.diseaseHistory)) || ''
         }, p);
 
         if (norm) {
-            applyPaymentDetailsOverrides(null, [norm]);
-            if (norm.advancePayment > 0 && norm.advancePayment < norm.totalAmount && norm.balanceRemaining <= 0) {
+            if (norm.totalAmount > 0 && norm.advancePayment >= norm.totalAmount) {
+                norm.balanceRemaining = 0;
+            } else if ((norm.advancePayment > 0 || String(norm.paymentMode || '').toLowerCase().includes('pending')) && norm.balanceRemaining <= 0) {
                 norm.balanceRemaining = roundMoney(Math.max(0, norm.totalAmount - norm.advancePayment));
             }
         }

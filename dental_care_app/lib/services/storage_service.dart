@@ -844,30 +844,58 @@ class StorageService extends ChangeNotifier {
     final known = consult + xray + pharm + customSum;
     final tCharge = known >= total ? 0.0 : (total - known);
 
-    final adv = pickPos([
-      inv.advancePayment,
-      storedInv?.advancePayment ?? 0.0,
-      matchedVisit?.advancePayment ?? 0.0,
-      (matchedOv?['advancePayment'] as num?)?.toDouble() ?? 0.0,
-    ]);
-    double bal = pickPos([
-      inv.balanceRemaining,
-      storedInv?.balanceRemaining ?? 0.0,
-      matchedVisit?.balanceRemaining ?? 0.0,
-      (matchedOv?['balanceRemaining'] as num?)?.toDouble() ?? 0.0,
-    ]);
-    final mode = inv.paymentMode != 'Cash' && inv.paymentMode.isNotEmpty
-        ? inv.paymentMode
-        : (storedInv != null && storedInv.paymentMode.isNotEmpty && storedInv.paymentMode != 'Cash'
-            ? storedInv.paymentMode
-            : (matchedVisit != null && matchedVisit.paymentMode.isNotEmpty && matchedVisit.paymentMode != 'Cash'
-                ? matchedVisit.paymentMode
-                : ((matchedOv?['paymentMode'] ?? '').toString().trim().isNotEmpty
-                    ? (matchedOv!['paymentMode']).toString().trim()
-                    : inv.paymentMode)));
+    final ovAdv = (matchedOv?['advancePayment'] as num?)?.toDouble() ?? 0.0;
+    final ovBal = (matchedOv?['balanceRemaining'] as num?)?.toDouble() ?? 0.0;
+    final ovTot = (matchedOv?['totalAmount'] as num?)?.toDouble() ?? 0.0;
+    final ovMode = (matchedOv?['paymentMode'] ?? '').toString().trim();
+    final ovUpdatedAt = (matchedOv?['updatedAt'] as num?)?.toInt() ?? 0;
+    final isOvRecent = matchedOv != null &&
+        (DateTime.now().millisecondsSinceEpoch - ovUpdatedAt) < (30 * 60 * 1000) &&
+        (ovTot <= 0 || (ovTot - total).abs() < 1.0);
 
-    if ((adv > 0 && adv < total && bal <= 0) ||
-        (mode.toLowerCase().contains('pending') && adv < total && bal <= 0)) {
+    bool hasPay(double a, double b, String m) => a > 0 || b > 0 || m.toLowerCase().contains('pending');
+
+    double adv = inv.advancePayment;
+    double bal = inv.balanceRemaining;
+    String mode = inv.paymentMode;
+
+    if (isOvRecent) {
+      adv = ovAdv;
+      bal = ovBal;
+      if (ovMode.isNotEmpty) mode = ovMode;
+    } else if (hasPay(inv.advancePayment, inv.balanceRemaining, inv.paymentMode)) {
+      adv = inv.advancePayment;
+      bal = inv.balanceRemaining;
+      mode = inv.paymentMode;
+    } else if (storedInv != null && hasPay(storedInv.advancePayment, storedInv.balanceRemaining, storedInv.paymentMode)) {
+      adv = storedInv.advancePayment;
+      bal = storedInv.balanceRemaining;
+      if (storedInv.paymentMode.isNotEmpty) mode = storedInv.paymentMode;
+    } else if (matchedVisit != null && hasPay(matchedVisit.advancePayment, matchedVisit.balanceRemaining, matchedVisit.paymentMode)) {
+      adv = matchedVisit.advancePayment;
+      bal = matchedVisit.balanceRemaining;
+      if (matchedVisit.paymentMode.isNotEmpty) mode = matchedVisit.paymentMode;
+    } else if (matchedOv != null) {
+      adv = ovAdv;
+      bal = ovBal;
+      if (ovMode.isNotEmpty) mode = ovMode;
+    }
+
+    if (mode == 'Cash' || mode.isEmpty) {
+      if (storedInv != null && storedInv.paymentMode.isNotEmpty && storedInv.paymentMode != 'Cash') {
+        mode = storedInv.paymentMode;
+      } else if (matchedVisit != null && matchedVisit.paymentMode.isNotEmpty && matchedVisit.paymentMode != 'Cash') {
+        mode = matchedVisit.paymentMode;
+      } else if (ovMode.isNotEmpty) {
+        mode = ovMode;
+      }
+    }
+
+    if (total > 0 && adv >= total) {
+      bal = 0.0;
+    } else if ((adv > 0 || mode.toLowerCase().contains('pending')) && bal <= 0) {
+      bal = (total - adv).clamp(0.0, double.infinity);
+    } else if (adv > 0 && adv + bal > total + 0.01) {
       bal = (total - adv).clamp(0.0, double.infinity);
     }
 
@@ -1488,12 +1516,16 @@ class StorageService extends ChangeNotifier {
               newTreatmentCharge = matchedVisit.treatmentCharge;
               updated = true;
             }
-            if (newAdvance <= 0 && matchedVisit.advancePayment > 0) {
+            if (newAdvance <= 0 && newBalance <= 0 && (matchedVisit.advancePayment > 0 || matchedVisit.balanceRemaining > 0)) {
               newAdvance = matchedVisit.advancePayment;
+              newBalance = matchedVisit.balanceRemaining;
               updated = true;
             }
-            if (newBalance <= 0 && matchedVisit.balanceRemaining > 0) {
-              newBalance = matchedVisit.balanceRemaining;
+            if (inv.totalAmount > 0 && newAdvance >= inv.totalAmount && newBalance != 0.0) {
+              newBalance = 0.0;
+              updated = true;
+            } else if (newAdvance > 0 && newBalance <= 0 && inv.totalAmount > newAdvance) {
+              newBalance = (inv.totalAmount - newAdvance).clamp(0.0, double.infinity);
               updated = true;
             }
             if (updatedCustoms.isEmpty && matchedVisit.customCharges.isNotEmpty) {
@@ -1626,7 +1658,7 @@ class StorageService extends ChangeNotifier {
       final phoneMatch = (p10.isNotEmpty && c10.isNotEmpty && p10 == c10) ||
           (pDigits.isNotEmpty && cDigits.isNotEmpty && pDigits == cDigits);
       if (phoneMatch) {
-        if (pName.isEmpty || cName.isEmpty || pName == cName || pName.contains(cName) || cName.contains(pName)) {
+        if (pName.isEmpty || cName.isEmpty || pName == cName) {
           return true;
         }
       }

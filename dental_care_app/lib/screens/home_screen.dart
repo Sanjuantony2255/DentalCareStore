@@ -302,13 +302,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onBookAppointment: _onBookAppointmentFromPatient,
             onSelectPatientForRevisit: _onRevisitPatient,
           ),
-          isAdmin
-              ? AccountsScreen(storage: widget.storage)
-              : _buildStaffRestrictedView(
-                  title: 'Dr. Jeswin Admin Restricted',
-                  description:
-                      'Only Dr. Jeswin (Admin Password Protected) can view Accounts & Revenue details. All Doctors and Staff are restricted from viewing financial data.',
-                ),
+          AccountsScreen(storage: widget.storage),
         ];
 
         return Scaffold(

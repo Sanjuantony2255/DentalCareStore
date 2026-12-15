@@ -386,11 +386,7 @@ function ensurePatientsOpNumbers(ss) {
         phoneDigits === kc.phoneDigits ||
         (phoneDigits.length >= 10 && kc.phoneDigits.length >= 10 && phoneDigits.slice(-10) === kc.phoneDigits.slice(-10))
       );
-      var nameMatch = nameClean && kc.name && (
-        nameClean === kc.name ||
-        nameClean.indexOf(kc.name) !== -1 ||
-        kc.name.indexOf(nameClean) !== -1
-      );
+      var nameMatch = nameClean && kc.name && nameClean === kc.name;
       if (phoneMatch && (nameMatch || !nameClean || !kc.name)) return kc.op;
       if (!phoneDigits && !kc.phoneDigits && nameClean && kc.name && nameClean === kc.name) return kc.op;
     }
@@ -888,7 +884,7 @@ function handlePatientRegistration(ss, data) {
         }
 
         var phoneMatches = inputPhoneDigits && rowPhoneDigits && (inputPhoneDigits === rowPhoneDigits || (inputPhoneDigits.length >= 10 && rowPhoneDigits.length >= 10 && inputPhoneDigits.slice(-10) === rowPhoneDigits.slice(-10)));
-        var nameMatches = inputName && rowName && (inputName === rowName || inputName.indexOf(rowName) !== -1 || rowName.indexOf(inputName) !== -1);
+        var nameMatches = inputName && rowName && inputName === rowName;
         var rowOpKey = rowOp ? rowOp.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
         var opConflict = Boolean(inputOpKey && rowOpKey && inputOpKey !== rowOpKey && inputName !== rowName);
         var opMatchesInput = Boolean(inputOp && rowOp && (inputOp.toLowerCase() === rowOp.toLowerCase() || (inputOpKey.length >= 2 && rowOpKey === inputOpKey)));
@@ -916,7 +912,7 @@ function handlePatientRegistration(ss, data) {
     var opOwner = usedOpsMap[inputOp.toLowerCase()] || (inputOpKey ? usedOpKeysMap[inputOpKey] : null);
     var opBelongsToOther = opOwner &&
       !(inputPhoneDigits && opOwner.phoneDigits && inputPhoneDigits.slice(-10) === opOwner.phoneDigits.slice(-10)) &&
-      !(inputName && opOwner.name && (inputName === opOwner.name || inputName.indexOf(opOwner.name) !== -1 || opOwner.name.indexOf(inputName) !== -1));
+      !(inputName && opOwner.name && inputName === opOwner.name);
     if (!opBelongsToOther) {
       data.opNumber = inputOp;
     } else {
@@ -970,8 +966,17 @@ function handlePatientRegistration(ss, data) {
   var total = parseFloat(data.totalAmount) || (consultation + treatmentCharge + xray + pharmacy + customSum);
   var advancePayment = Math.max(0, parseFloat(data.advancePayment) || 0);
   var rawBal = data.balanceRemaining !== undefined && data.balanceRemaining !== '' ? parseFloat(data.balanceRemaining) : NaN;
-  var balanceRemaining = !isNaN(rawBal) ? Math.max(0, rawBal) : (advancePayment > 0 ? Math.max(0, total - advancePayment) : 0);
   var paymentMode = data.paymentMode || 'Cash';
+  var isPendingMode = paymentMode.toString().toLowerCase().indexOf('pending') !== -1;
+  var balanceRemaining = 0;
+  if (total > 0 && advancePayment >= total) {
+    balanceRemaining = 0;
+  } else if (advancePayment > 0 || isPendingMode) {
+    var expBal = Math.max(0, total - advancePayment);
+    balanceRemaining = (!isNaN(rawBal) && rawBal > 0) ? Math.min(rawBal, expBal) : expBal;
+  } else {
+    balanceRemaining = (!isNaN(rawBal) && rawBal > 0) ? rawBal : 0;
+  }
 
   var staffIntakeOnly = data.staffIntakeOnly === true || data.staffIntakeOnly === 'true' || data.skipInvoice === true || data.skipInvoice === 'true';
   var visitStatus = (data.visitStatus || (staffIntakeOnly ? 'Pending' : 'Completed')).toString().trim();
@@ -1234,7 +1239,7 @@ function updateVisitRowInSheets(ss, matchInfo, patchFields) {
         var opMatch = targetOp.length >= 2 && rOp.length >= 2 && targetOp === rOp;
         var phMatch = (targetPhone10.length >= 10 && rPh10.length >= 10 && targetPhone10 === rPh10) ||
           (targetPhone.length >= 4 && rPh === targetPhone);
-        var nmMatch = targetName && rNm && (targetName === rNm || targetName.indexOf(rNm) !== -1 || rNm.indexOf(targetName) !== -1);
+        var nmMatch = targetName && rNm && targetName === rNm;
         var nameOnlyMatch = !targetOp && !targetPhone && nmMatch;
 
         if (opMatch || (phMatch && (nmMatch || !targetName || !rNm)) || nameOnlyMatch) {
@@ -1353,8 +1358,17 @@ function handleCompletePatientTreatment(ss, data) {
   var total = parseFloat(data.totalAmount) || (consultation + treatmentCharge + xray + pharmacy + customSum);
   var advancePayment = Math.max(0, parseFloat(data.advancePayment) || 0);
   var rawBal = data.balanceRemaining !== undefined && data.balanceRemaining !== '' ? parseFloat(data.balanceRemaining) : NaN;
-  var balanceRemaining = !isNaN(rawBal) ? Math.max(0, rawBal) : (advancePayment > 0 ? Math.max(0, total - advancePayment) : 0);
   var paymentMode = data.paymentMode || 'Cash';
+  var isPendingMode = paymentMode.toString().toLowerCase().indexOf('pending') !== -1;
+  var balanceRemaining = 0;
+  if (total > 0 && advancePayment >= total) {
+    balanceRemaining = 0;
+  } else if (advancePayment > 0 || isPendingMode) {
+    var expBal = Math.max(0, total - advancePayment);
+    balanceRemaining = (!isNaN(rawBal) && rawBal > 0) ? Math.min(rawBal, expBal) : expBal;
+  } else {
+    balanceRemaining = (!isNaN(rawBal) && rawBal > 0) ? rawBal : 0;
+  }
 
   var datePrefix = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");
   var randomSuffix = Math.floor(1000 + Math.random() * 9000);
@@ -1591,8 +1605,17 @@ function handleGenerateInvoice(ss, data) {
   var total = parseFloat(data.totalAmount) || (consultation + treatmentCharge + xray + pharmacy + customSum);
   var advancePayment = Math.max(0, parseFloat(data.advancePayment) || 0);
   var rawBal = data.balanceRemaining !== undefined && data.balanceRemaining !== '' ? parseFloat(data.balanceRemaining) : NaN;
-  var balanceRemaining = !isNaN(rawBal) ? Math.max(0, rawBal) : (advancePayment > 0 ? Math.max(0, total - advancePayment) : 0);
   var paymentMode = data.paymentMode || 'Cash';
+  var isPendingMode = paymentMode.toString().toLowerCase().indexOf('pending') !== -1;
+  var balanceRemaining = 0;
+  if (total > 0 && advancePayment >= total) {
+    balanceRemaining = 0;
+  } else if (advancePayment > 0 || isPendingMode) {
+    var expBal = Math.max(0, total - advancePayment);
+    balanceRemaining = (!isNaN(rawBal) && rawBal > 0) ? Math.min(rawBal, expBal) : expBal;
+  } else {
+    balanceRemaining = (!isNaN(rawBal) && rawBal > 0) ? rawBal : 0;
+  }
 
   var randomSuffix = Math.floor(1000 + Math.random() * 9000);
   var datePrefix = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd");
@@ -2220,18 +2243,33 @@ function normalizeDate(val) {
   }
   var str = val.toString().trim();
   if (str.charAt(0) === "'") str = str.substring(1).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-  if (/^\d{2}-\d{2}-\d{4}$/.test(str)) {
-    var p = str.split('-');
-    return p[2] + '-' + p[1] + '-' + p[0];
+  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}.*(Z|[+-]\d{2}:?\d{2})$/i.test(str)) {
+    var isoDt = new Date(str);
+    if (!isNaN(isoDt.getTime())) {
+      return Utilities.formatDate(isoDt, Session.getScriptTimeZone(), "yyyy-MM-dd");
+    }
   }
-  if (/^\d{2}\/\d{2}\/\d{4}$/.test(str)) {
-    var p2 = str.split('/');
-    return p2[2] + '-' + p2[1] + '-' + p2[0];
+  if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(str)) {
+    var yp = str.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (yp) {
+      var ym = parseInt(yp[2], 10), yd = parseInt(yp[3], 10);
+      if (ym >= 1 && ym <= 12 && yd >= 1 && yd <= 31) {
+        return yp[1] + '-' + ('0' + ym).slice(-2) + '-' + ('0' + yd).slice(-2);
+      }
+    }
   }
-  if (/^\d{4}\/\d{2}\/\d{2}$/.test(str)) {
-    var p3 = str.split('/');
-    return p3[0] + '-' + p3[1] + '-' + p3[2];
+  var dmyMatch = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
+  if (dmyMatch) {
+    var a1 = parseInt(dmyMatch[1], 10);
+    var a2 = parseInt(dmyMatch[2], 10);
+    var dayN = a1, monN = a2;
+    if (a2 > 12 && a1 >= 1 && a1 <= 12) {
+      monN = a1;
+      dayN = a2;
+    }
+    if (monN >= 1 && monN <= 12 && dayN >= 1 && dayN <= 31) {
+      return dmyMatch[3] + '-' + ('0' + monN).slice(-2) + '-' + ('0' + dayN).slice(-2);
+    }
   }
   var dt = new Date(str);
   if (!isNaN(dt.getTime())) {
@@ -2762,7 +2800,7 @@ function handleSearchPatient(ss, params) {
       var mName = (visits[mv].fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
       var mDigits = extractDigits(visits[mv].phone);
       var sameP = (!uDigits || !mDigits || uDigits.slice(-10) === mDigits.slice(-10)) &&
-        (!uName || !mName || uName === mName || uName.indexOf(mName) !== -1 || mName.indexOf(uName) !== -1);
+        (!uName || !mName || uName === mName);
       if (sameP) {
         visits[u].opNumber = visits[mv].opNumber;
         break;
@@ -2778,7 +2816,7 @@ function handleSearchPatient(ss, params) {
       var mName2 = (visits[mv2].fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
       var mDigits2 = extractDigits(visits[mv2].phone);
       var sameP2 = (!wDigits || !mDigits2 || wDigits.slice(-10) === mDigits2.slice(-10)) &&
-        (!wName || !mName2 || wName === mName2 || wName.indexOf(mName2) !== -1 || mName2.indexOf(wName) !== -1);
+        (!wName || !mName2 || wName === mName2);
       if (sameP2) {
         invoices[w].opNumber = visits[mv2].opNumber;
         break;
@@ -3006,7 +3044,7 @@ function handleGetPatients(ss) {
           var pName = (p.fullName || '').toLowerCase().replace(/\s+/g, ' ').trim();
           var pDigits = extractDigits(p.phone);
 
-          var nameMatch = cleanName && pName && (cleanName === pName || cleanName.indexOf(pName) !== -1 || pName.indexOf(cleanName) !== -1);
+          var nameMatch = cleanName && pName && cleanName === pName;
           var phoneMatch = phoneDigits && pDigits && (phoneDigits === pDigits || (phoneDigits.length >= 10 && pDigits.length >= 10 && phoneDigits.slice(-10) === pDigits.slice(-10)));
           var opMatch = rawOp && p.opNumber && (rawOp.toLowerCase() === p.opNumber.toLowerCase());
           var opConflict = rawOp && p.opNumber && (rawOp.toLowerCase().replace(/[^a-z0-9]/g, '') !== p.opNumber.toLowerCase().replace(/[^a-z0-9]/g, ''));
@@ -3062,10 +3100,13 @@ function handleGetPatients(ss) {
         var pAllergies = colAllergies >= 0 ? getRowVal(row, colAllergies) : '';
         var pChief = colChief >= 0 ? getRowVal(row, colChief) : '';
 
+        var vPayModeVal = getRowVal(row, colPayment) || 'Cash';
         var vAdvAmt = colAdvance >= 0 ? Math.max(0, parseMoneyVal(getRowVal(row, colAdvance))) : 0;
         var vBalRaw = colBalance >= 0 ? getRowVal(row, colBalance).trim() : '';
         var vBalAmt = vBalRaw !== '' ? Math.max(0, parseMoneyVal(vBalRaw)) : 0;
-        if (vAdvAmt > 0 && vAdvAmt < tot && vBalAmt <= 0) {
+        if (tot > 0 && vAdvAmt >= tot) {
+          vBalAmt = 0;
+        } else if ((vAdvAmt > 0 || vPayModeVal.toLowerCase().indexOf('pending') !== -1) && vAdvAmt < tot && vBalAmt <= 0) {
           vBalAmt = Math.max(0, tot - vAdvAmt);
         }
         var visitObj = {
@@ -3220,13 +3261,15 @@ function handleGetPatients(ss) {
           var iXray = colXray >= 0 ? formatCellValue(iRow[colXray]) : (iRow.length >= 12 ? formatCellValue(iRow[7]) : formatCellValue(iRow[6]));
           var iPharm = colPharm >= 0 ? formatCellValue(iRow[colPharm]) : (iRow.length >= 12 ? formatCellValue(iRow[8]) : formatCellValue(iRow[7]));
           var iTot = parseMoneyVal(colTotal >= 0 ? formatCellValue(iRow[colTotal]) : (iRow.length >= 12 ? formatCellValue(iRow[9]) : formatCellValue(iRow[8])));
+          var iPayMode = colPayMode >= 0 ? formatCellValue(iRow[colPayMode]) : (iRow.length >= 12 ? formatCellValue(iRow[10]) : formatCellValue(iRow[9]));
           var iAdvance = colAdvance >= 0 ? Math.max(0, parseMoneyVal(formatCellValue(iRow[colAdvance]))) : 0;
           var iBalRaw = colBalance >= 0 ? formatCellValue(iRow[colBalance]).trim() : '';
           var iBalance = iBalRaw !== '' ? Math.max(0, parseMoneyVal(iBalRaw)) : 0;
-          if (iAdvance > 0 && iAdvance < iTot && iBalance <= 0) {
+          if (iTot > 0 && iAdvance >= iTot) {
+            iBalance = 0;
+          } else if ((iAdvance > 0 || (iPayMode || '').toLowerCase().indexOf('pending') !== -1) && iAdvance < iTot && iBalance <= 0) {
             iBalance = Math.max(0, iTot - iAdvance);
           }
-          var iPayMode = colPayMode >= 0 ? formatCellValue(iRow[colPayMode]) : (iRow.length >= 12 ? formatCellValue(iRow[10]) : formatCellValue(iRow[9]));
           var iDrive = colDrive >= 0 ? formatCellValue(iRow[colDrive]) : (iRow.length >= 12 ? formatCellValue(iRow[11]) : formatCellValue(iRow[10]));
           var iTreatment = colTreatment >= 0 ? formatCellValue(iRow[colTreatment]) : '';
           var iTreatmentCharge = colTreatmentCharge >= 0 ? formatCellValue(iRow[colTreatmentCharge]) : '';
@@ -3301,7 +3344,7 @@ function handleGetPatients(ss) {
               var pOpConflict = Boolean(iOpClean && patOp && iOpClean !== patOp);
               var pPhoneMatch = iDigits && extractDigits(patientsMap[pK].phone) === iDigits;
               var pNameVal = (patientsMap[pK].fullName || '').toLowerCase().trim();
-              var pNameMatch = invCleanName && pNameVal && (pNameVal === invCleanName || invCleanName.indexOf(pNameVal) !== -1 || pNameVal.indexOf(invCleanName) !== -1);
+              var pNameMatch = invCleanName && pNameVal && pNameVal === invCleanName;
               if (pOpMatch || (!pOpConflict && ((pPhoneMatch && pNameMatch) || (!iDigits && pNameMatch)))) {
                 matchedPatKey = pK;
                 break;
@@ -4025,11 +4068,7 @@ function handleImportPatients(ss, data) {
         phoneDigits === kc.phoneDigits ||
         (phoneDigits.length >= 10 && kc.phoneDigits.length >= 10 && phoneDigits.slice(-10) === kc.phoneDigits.slice(-10))
       );
-      var nameMatch = cleanName && kc.name && (
-        cleanName === kc.name ||
-        cleanName.indexOf(kc.name) !== -1 ||
-        kc.name.indexOf(cleanName) !== -1
-      );
+      var nameMatch = cleanName && kc.name && cleanName === kc.name;
       if (phoneMatch && (nameMatch || !cleanName || !kc.name)) {
         matchedCustomer = kc;
         break;

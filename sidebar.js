@@ -453,7 +453,9 @@
             if (!container) return;
 
             let restrictedCard = document.getElementById('accountsRestrictedCard');
-            const pageSections = Array.from(container.children).filter(el => el.id !== 'accountsRestrictedCard');
+            const pageSections = Array.from(container.children).filter(el =>
+                el.id !== 'accountsRestrictedCard' && !el.classList.contains('accounts-view-switcher')
+            );
             const isBlocked = isAccounts ? (role !== 'admin') : !canAccessDoctor();
 
             if (isBlocked) {

@@ -9,8 +9,13 @@ import '../widgets/invoice_receipt_dialog.dart';
 
 class AdvanceBalanceScreen extends StatefulWidget {
   final StorageService storage;
+  final bool embedded;
 
-  const AdvanceBalanceScreen({super.key, required this.storage});
+  const AdvanceBalanceScreen({
+    super.key,
+    required this.storage,
+    this.embedded = false,
+  });
 
   @override
   State<AdvanceBalanceScreen> createState() => _AdvanceBalanceScreenState();
@@ -144,22 +149,9 @@ class _AdvanceBalanceScreenState extends State<AdvanceBalanceScreen> {
               inv.treatment.toLowerCase().contains(query);
         }).toList();
 
-        return Scaffold(
-          appBar: AppBar(
-            title: const Text('Advance & Balance Details'),
-            actions: [
-              IconButton(
-                icon: _syncing
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.sync_rounded, color: AppTheme.primaryTeal),
-                tooltip: 'Sync with Cloud',
-                onPressed: _syncing ? null : _refresh,
-              ),
-            ],
-          ),
-          body: Column(
-            children: [
-              // Summary Header Card
+        final contentBody = Column(
+          children: [
+            // Summary Header Card
               Container(
                 color: Colors.white,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -381,7 +373,25 @@ class _AdvanceBalanceScreenState extends State<AdvanceBalanceScreen> {
                       ),
               ),
             ],
+          );
+
+        if (widget.embedded) {
+          return contentBody;
+        }
+        return Scaffold(
+          appBar: AppBar(
+            title: const Text('Advance & Balance Details'),
+            actions: [
+              IconButton(
+                icon: _syncing
+                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.sync_rounded, color: AppTheme.primaryTeal),
+                tooltip: 'Sync with Cloud',
+                onPressed: _syncing ? null : _refresh,
+              ),
+            ],
           ),
+          body: contentBody,
         );
       },
     );
